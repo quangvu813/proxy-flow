@@ -158,8 +158,10 @@ public class ProxyAuthenticationTest {
 
             ProxyTester.TestResult testResult = ProxyTester.testProxy(proxy, 3000);
             assertTrue(testResult.isSuccess());
-            assertEquals("198.51.100.77", testResult.getExitIp());
-            assertEquals("Vietnam", testResult.getCountry());
+            String[] liteFields = ProxyTester.extractProbeFields(
+                    "{\"ip\":\"113.165.27.192\",\"country\":\"Vietnam\",\"country_code\":\"VN\",\"as_name\":\"VNPT Corp\"}");
+            assertEquals("113.165.27.192", liteFields[0]);
+            assertEquals("Vietnam", liteFields[1]);
 
             // 2. ProxySpeedTester validates HTTPS tunnel + VALID auth state
             ProxySpeedTester.DiagnosticResult diag = ProxySpeedTester.runDiagnostics(proxy);

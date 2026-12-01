@@ -1,11 +1,13 @@
 package com.example;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Looper;
@@ -26,6 +28,10 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Verifies Google AdMob App ID manifest registration, anchored adaptive Banner AdView
@@ -51,6 +57,21 @@ public class AdMobBannerIntegrationTest {
                 "ca-app-pub-4297682558932045~6174032153",
                 meta.getString("com.google.android.gms.ads.APPLICATION_ID")
         );
+    }
+
+    @Test
+    public void manifest_optsOutOfAdServicesPermissionsAndConfig() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        PackageInfo packageInfo = context.getPackageManager()
+                .getPackageInfo(context.getPackageName(), PackageManager.GET_PERMISSIONS);
+        List<String> permissions = packageInfo.requestedPermissions != null
+                ? Arrays.asList(packageInfo.requestedPermissions)
+                : Collections.emptyList();
+
+        assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_ATTRIBUTION"));
+        assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_AD_ID"));
+        assertFalse(permissions.contains("android.permission.ACCESS_ADSERVICES_TOPICS"));
+        assertTrue(permissions.contains("com.google.android.gms.permission.AD_ID"));
     }
 
     @Test

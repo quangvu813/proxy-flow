@@ -7,7 +7,9 @@ import com.example.model.ProxyConfig;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -24,6 +26,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Pure Java proxy tester that connects directly to an upstream proxy,
@@ -253,135 +258,51 @@ public final class ProxyTester {
             return testSocks5Proxy(proxy, timeoutMs);
         }
 
-        final String targetUrl = "http://ip-api.com/json?fields=status,country,query";
+        String token = IpLookupService.getIpInfoToken();
+        String targetHost = !token.isEmpty() ? "api.ipinfo.io" : "ipinfo.io";
+        String targetPath = !token.isEmpty() ? ("/lite/me?token=" + token) : "/json";
         long startNs = System.nanoTime();
-        String initialAuth = ProxyAuthHelper.buildInitialProxyAuthHeaderValue(proxy);
-        Socket socket = null;
-        try {
-            socket = UpstreamProxyConnector.openRawUpstreamSocket(proxy, timeoutMs);
-            socket.setSoTimeout(timeoutMs);
-            sendProbeHttpGet(socket.getOutputStream(), targetUrl, initialAuth);
 
-            ProxyAuthHelper.HttpResponseHead head = ProxyAuthHelper.readHttpResponseHead(socket.getInputStream());
-            if (head == null) {
-                return failure(FailureReason.PROTOCOL_OR_RESPONSE_ERROR, "Proxy đóng kết nối đột ngột");
+        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, targetHost, 443, timeoutMs)) {
+            tunnel.setSoTimeout(timeoutMs);
+            TestResult httpsResult = executeHttpsExitProbe(tunnel, proxy, targetHost, targetPath, timeoutMs, startNs);
+            if (httpsResult != null) {
+                return httpsResult;
             }
-
-            if (head.getStatusCode() == 407 && proxy.hasAuth()) {
-                String retryAuth = ProxyAuthHelper.buildChallengeResponseHeaderValue(
-                        proxy, head.getProxyAuthenticateHeaders(), "GET", targetUrl, initialAuth);
-                if (retryAuth != null) {
-                    boolean canReuse = ProxyAuthHelper.drainResponseBodyForSocketReuse(socket.getInputStream(), head);
-                    if (!canReuse) {
-                        closeQuietly(socket);
-                        socket = UpstreamProxyConnector.openRawUpstreamSocket(proxy, timeoutMs);
-                        socket.setSoTimeout(timeoutMs);
-                    }
-                    ProxyAuthHelper.HttpResponseHead retryHead = null;
-                    try {
-                        sendProbeHttpGet(socket.getOutputStream(), targetUrl, retryAuth);
-                        retryHead = ProxyAuthHelper.readHttpResponseHead(socket.getInputStream());
-                    } catch (IOException ioEx) {
-                        if (!canReuse) throw ioEx;
-                    }
-                    if (retryHead == null && canReuse) {
-                        closeQuietly(socket);
-                        socket = UpstreamProxyConnector.openRawUpstreamSocket(proxy, timeoutMs);
-                        socket.setSoTimeout(timeoutMs);
-                        sendProbeHttpGet(socket.getOutputStream(), targetUrl, retryAuth);
-                        retryHead = ProxyAuthHelper.readHttpResponseHead(socket.getInputStream());
-                    }
-                    if (retryHead == null) {
-                        return failure(FailureReason.PROTOCOL_OR_RESPONSE_ERROR, "Proxy đóng kết nối đột ngột");
-                    }
-                    head = retryHead;
-                }
-            }
-
-            int statusCode = head.getStatusCode();
-            if (statusCode == 407) {
-                return build407Failure(proxy, head.getProxyAuthenticateHeaders());
-            }
-
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-            StringBuilder body = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                body.append(line);
-                if (body.length() > 8192) break;
-            }
-
-            long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-            if (statusCode >= 200 && statusCode < 300) {
-                String trimmedBody = body.toString().trim();
-                String[] fields = extractProbeFields(trimmedBody);
-                String exitIp = fields[0];
-                String country = fields[1];
-                if (!exitIp.isEmpty()) {
-                    return new TestResult(true, elapsedMs, exitIp, country, "",
-                            proxy.getProtocol(), FailureReason.NONE, statusCode);
-                }
-            }
-
-            // Fallback to CONNECT test in case target HTTP endpoint is blocked or non-JSON
-            closeQuietly(socket);
-            socket = null;
+            // Fallback to plain CONNECT check to 1.1.1.1:443 if api.ipinfo.io TLS probe did not return JSON
             return testConnectTunnel(proxy, timeoutMs);
+        } catch (UpstreamProxyConnector.ProxyAuthException authErr) {
+            return classifyExceptionFailure(authErr, proxy);
         } catch (IOException e) {
-            return classifyExceptionFailure(e, proxy);
-        } finally {
-            closeQuietly(socket);
+            TestResult classified = classifyExceptionFailure(e, proxy);
+            FailureReason r = classified.getFailureReason();
+            if (r == FailureReason.AUTH_REQUIRED
+                    || r == FailureReason.AUTH_FAILED
+                    || r == FailureReason.AUTH_SCHEME_MISMATCH
+                    || r == FailureReason.HTTP_STATUS_ERROR
+                    || r == FailureReason.TIMEOUT
+                    || r == FailureReason.CONNECTION_REFUSED
+                    || r == FailureReason.HOST_UNREACHABLE
+                    || r == FailureReason.TLS_FAILED) {
+                return classified;
+            }
+            return testConnectTunnel(proxy, timeoutMs);
         }
-    }
-
-    private static void sendProbeHttpGet(OutputStream out, String targetUrl, @Nullable String proxyAuthValue)
-            throws IOException {
-        StringBuilder req = new StringBuilder();
-        req.append("GET ").append(targetUrl).append(" HTTP/1.1\r\n");
-        req.append("Host: ip-api.com\r\n");
-        req.append("User-Agent: ProxyFlow/1.0\r\n");
-        if (proxyAuthValue != null && !proxyAuthValue.isEmpty()) {
-            req.append("Proxy-Authorization: ").append(proxyAuthValue).append("\r\n");
-        }
-        req.append("Proxy-Connection: close\r\n");
-        req.append("Connection: close\r\n\r\n");
-        out.write(req.toString().getBytes(StandardCharsets.UTF_8));
-        out.flush();
     }
 
     private static TestResult testSocks5Proxy(ProxyConfig proxy, int timeoutMs) {
+        String token = IpLookupService.getIpInfoToken();
+        String targetHost = !token.isEmpty() ? "api.ipinfo.io" : "ipinfo.io";
+        String targetPath = !token.isEmpty() ? ("/lite/me?token=" + token) : "/json";
         long startNs = System.nanoTime();
-        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, "ip-api.com", 80, timeoutMs)) {
-            tunnel.setSoTimeout(timeoutMs);
-            String req = "GET /json?fields=status,country,query HTTP/1.1\r\n"
-                    + "Host: ip-api.com\r\n"
-                    + "User-Agent: ProxyFlow/1.0\r\n"
-                    + "Connection: close\r\n\r\n";
-            OutputStream out = tunnel.getOutputStream();
-            out.write(req.getBytes(StandardCharsets.UTF_8));
-            out.flush();
 
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(tunnel.getInputStream(), StandardCharsets.UTF_8));
-            String statusLine = reader.readLine();
-            long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
-            if (statusLine != null && parseHttpStatusCode(statusLine) >= 200 && parseHttpStatusCode(statusLine) < 300) {
-                String line;
-                while ((line = reader.readLine()) != null && !line.isEmpty()) {
-                    // Consume headers
-                }
-                StringBuilder body = new StringBuilder();
-                while ((line = reader.readLine()) != null) {
-                    body.append(line);
-                    if (body.length() > 8192) break;
-                }
-                String[] fields = extractProbeFields(body.toString().trim());
-                String exitIp = fields[0];
-                String country = fields[1];
-                return new TestResult(true, elapsedMs, exitIp, country, "",
-                        proxy.getProtocol(), FailureReason.NONE, 200);
+        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, targetHost, 443, timeoutMs)) {
+            tunnel.setSoTimeout(timeoutMs);
+            TestResult httpsResult = executeHttpsExitProbe(tunnel, proxy, targetHost, targetPath, timeoutMs, startNs);
+            if (httpsResult != null) {
+                return httpsResult;
             }
+            long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
             return new TestResult(true, elapsedMs, proxy.getHost(), "", "",
                     proxy.getProtocol(), FailureReason.NONE, 200);
         } catch (UpstreamProxyConnector.ProxyAuthException authErr) {
@@ -395,7 +316,7 @@ public final class ProxyTester {
                     || r == FailureReason.TLS_FAILED) {
                 return initialClassified;
             }
-            // Fallback CONNECT check to 1.1.1.1:443 in case ip-api.com is blocked
+            // Fallback CONNECT check to 1.1.1.1:443 in case api.ipinfo.io is unreachable
             long fallbackStart = System.nanoTime();
             try (Socket ignored = UpstreamProxyConnector.openTunnel(proxy, "1.1.1.1", 443, timeoutMs)) {
                 long elapsedMs = Math.max(1L, (System.nanoTime() - fallbackStart) / 1_000_000L);
@@ -405,6 +326,65 @@ public final class ProxyTester {
                 return classifyExceptionFailure(fallbackErr, proxy);
             }
         }
+    }
+
+    @Nullable
+    private static TestResult executeHttpsExitProbe(Socket tunnel, ProxyConfig proxy,
+                                                    String targetHost, String path,
+                                                    int timeoutMs, long startNs) {
+        try {
+            SSLSocketFactory sslFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+            try (SSLSocket sslSocket = (SSLSocket) sslFactory.createSocket(tunnel, targetHost, 443, true)) {
+                sslSocket.setSoTimeout(timeoutMs);
+                sslSocket.startHandshake();
+
+                String req = "GET " + path + " HTTP/1.1\r\n"
+                        + "Host: " + targetHost + "\r\n"
+                        + "User-Agent: ProxyFlow/1.1\r\n"
+                        + "Accept: application/json\r\n"
+                        + "Accept-Encoding: identity\r\n"
+                        + "Connection: close\r\n\r\n";
+                OutputStream sslOut = sslSocket.getOutputStream();
+                sslOut.write(req.getBytes(StandardCharsets.UTF_8));
+                sslOut.flush();
+
+                String rawResp = readSocketTextLimited(sslSocket.getInputStream());
+                long elapsedMs = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+                int statusCode = extractFirstLineStatusCode(rawResp);
+                if (statusCode >= 200 && statusCode < 300) {
+                    String body = IpLookupService.decodeHttpResponseBody(rawResp);
+                    String[] fields = extractProbeFields(body);
+                    String exitIp = fields[0];
+                    String country = fields[1];
+                    if (!exitIp.isEmpty()) {
+                        return new TestResult(true, elapsedMs, exitIp, country, "",
+                                proxy.getProtocol(), FailureReason.NONE, statusCode);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static int extractFirstLineStatusCode(String rawResp) {
+        if (rawResp == null || rawResp.isEmpty()) return -1;
+        int nl = rawResp.indexOf('\n');
+        String firstLine = nl >= 0 ? rawResp.substring(0, nl) : rawResp;
+        return parseHttpStatusCode(firstLine);
+    }
+
+    private static String readSocketTextLimited(InputStream is) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[2048];
+        int total = 0;
+        int read;
+        while ((read = is.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+            total += read;
+            if (total >= 16384) break;
+        }
+        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private static TestResult testConnectTunnel(ProxyConfig proxy, int timeoutMs) {
@@ -490,6 +470,15 @@ public final class ProxyTester {
                     !rawMsg.isEmpty() ? rawMsg : ("Không thể kết nối tới " + endpoint));
         }
 
+        if (rawMsg.startsWith("Proxy CONNECT returned HTTP ")) {
+            String codeStr = rawMsg.substring("Proxy CONNECT returned HTTP ".length()).trim();
+            try {
+                int code = Integer.parseInt(codeStr);
+                return failure(FailureReason.HTTP_STATUS_ERROR, code, "Mã lỗi HTTP: " + code);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
         FailureReason inferred = inferFailureReasonFromMessage(rawMsg);
         String msg = !rawMsg.isEmpty() ? rawMsg : "Không thể kết nối Proxy";
         return failure(inferred, msg);
@@ -554,22 +543,53 @@ public final class ProxyTester {
         }
     }
 
-    private static String[] extractProbeFields(String jsonText) {
+    public static String[] extractProbeFields(String jsonText) {
         if (jsonText == null || jsonText.isEmpty()) {
             return new String[]{"", ""};
         }
         try {
             JSONObject json = new JSONObject(jsonText);
-            return new String[]{
-                    json.optString("query", ""),
-                    json.optString("country", "")
-            };
+            String ip = json.optString("ip", "").trim();
+            if (ip.isEmpty()) {
+                ip = json.optString("query", "").trim();
+            }
+            String country = json.optString("country", "").trim();
+            String countryCode = json.optString("country_code", "").trim();
+            country = resolveDisplayCountry(country, countryCode);
+            return new String[]{ip, country};
         } catch (Throwable ignored) {
             // Pure-JVM fallback when org.json.JSONObject is the un-instrumented Android stub
-            return new String[]{
-                    extractJsonStringField(jsonText, "query"),
-                    extractJsonStringField(jsonText, "country")
-            };
+            String ip = extractJsonStringField(jsonText, "ip");
+            if (ip.isEmpty()) {
+                ip = extractJsonStringField(jsonText, "query");
+            }
+            String country = extractJsonStringField(jsonText, "country");
+            String countryCode = extractJsonStringField(jsonText, "country_code");
+            country = resolveDisplayCountry(country, countryCode);
+            return new String[]{ip, country};
+        }
+    }
+
+    private static String resolveDisplayCountry(String country, String countryCode) {
+        if (!country.isEmpty()) {
+            if (country.length() == 2) {
+                return countryCodeToName(country);
+            }
+            return country;
+        }
+        if (!countryCode.isEmpty()) {
+            return countryCodeToName(countryCode);
+        }
+        return "";
+    }
+
+    private static String countryCodeToName(String code) {
+        try {
+            Locale loc = new Locale("", code.trim().toUpperCase(Locale.ROOT));
+            String display = loc.getDisplayCountry(Locale.getDefault());
+            return display != null && !display.isEmpty() ? display : code;
+        } catch (Exception e) {
+            return code;
         }
     }
 

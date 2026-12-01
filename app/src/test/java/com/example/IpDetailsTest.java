@@ -86,6 +86,59 @@ public class IpDetailsTest {
     }
 
     @Test
+    public void parseIpApiCoJson_extractsRegionCityCountryIspAndCoordinates() throws Exception {
+        JSONObject json = new JSONObject("{"
+                + "\"ip\":\"8.8.8.8\","
+                + "\"city\":\"Mountain View\","
+                + "\"region\":\"California\","
+                + "\"country_name\":\"United States\","
+                + "\"country_code\":\"US\","
+                + "\"latitude\":37.42301,"
+                + "\"longitude\":-122.083352,"
+                + "\"org\":\"AS15169 Google LLC\""
+                + "}");
+
+        IpDetails details = IpLookupService.parseIpApiCoToDetails(json, false);
+        assertEquals("8.8.8.8", details.getIpv4());
+        assertEquals("California", details.getRegion());
+        assertEquals("Mountain View", details.getCity());
+        assertEquals("United States", details.getCountry());
+        assertEquals("US", details.getCountryCode());
+        assertEquals("Google LLC", details.getIsp());
+        assertTrue(details.hasCoordinates());
+        assertEquals(37.42301, details.getLatitude(), 0.0001);
+        assertEquals(-122.083352, details.getLongitude(), 0.0001);
+
+        JSONObject errJson = new JSONObject("{\"error\":true,\"reason\":\"Reserved IP Address\"}");
+        IpDetails errDetails = IpLookupService.parseIpApiCoToDetails(errJson, false);
+        assertFalse(errDetails.hasCoordinates());
+        assertEquals("", errDetails.getCountry());
+    }
+
+    @Test
+    public void parseIpInfoLiteJson_extractsIpCountryAndIspWithoutCity() throws Exception {
+        JSONObject json = new JSONObject("{"
+                + "\"ip\":\"113.165.27.192\","
+                + "\"asn\":\"AS45899\","
+                + "\"as_name\":\"VNPT Corp\","
+                + "\"country_code\":\"VN\","
+                + "\"country\":\"Vietnam\","
+                + "\"continent_code\":\"AS\","
+                + "\"continent\":\"Asia\""
+                + "}");
+
+        IpDetails details = IpLookupService.parseIpInfoLiteToDetails(json, true);
+        assertEquals("113.165.27.192", details.getIpv4());
+        assertEquals("Vietnam", details.getCountry());
+        assertEquals("VN", details.getCountryCode());
+        assertEquals("VNPT Corp", details.getIsp());
+        assertEquals("", details.getCity());
+        assertEquals("", details.getRegion());
+        assertFalse(details.hasCoordinates());
+        assertEquals("Vietnam", details.getLocationSummary());
+    }
+
+    @Test
     public void isValidIpv4_rejectsIpv6AndInvalidStrings() {
         assertTrue(IpLookupService.isValidIpv4("14.161.20.10"));
         assertFalse(IpLookupService.isValidIpv4("2402:800::1"));
