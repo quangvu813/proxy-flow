@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (ポルトガル語)</string>
     <string name="lang_system">システム言語に従う</string>
     <string name="setting_auto_stop_title">自動停止</string>
-    <string name="setting_auto_stop_subtitle">切断時にサービスを自動停止する</string>
+    <string name="setting_auto_stop_subtitle">プロキシの接続が切れたときに自動停止する</string>
     <string name="settings_group_appearance">外観</string>
     <string name="settings_group_proxy">プロキシ</string>
     <string name="setting_theme_label">テーマ</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">ファイアウォール</string>
     <string name="setting_firewall_enable_title">ファイアウォールを有効化</string>
     <string name="setting_firewall_enable_subtitle">特定のアプリのインターネット通信を遮断</string>
+    <string name="setting_firewall_enable_subtitle_count">特定のアプリのインターネット通信を遮断（%1$d個のアプリを遮断中）</string>
+    <string name="firewall_selected_apps_count">インターネット遮断に %1$d 個のアプリを選択中</string>
+    <string name="msg_firewall_apps_saved">ファイアウォール設定を保存しました</string>
+    <string name="badge_firewall_blocked">遮断</string>
+    <string name="setting_firewall_blocked_apps_title">インターネット遮断リスト</string>
+    <string name="setting_firewall_apps_disabled_sub">遮断リストにアプリを追加するにはファイアウォールを有効にしてください</string>
+    <string name="setting_firewall_apps_empty_sub">アプリ未登録 • タップしてアプリを追加</string>
+    <string name="setting_firewall_apps_count_sub">%1$d個のアプリのインターネット通信を遮断中</string>
+    <string name="setting_firewall_apps_paused_sub">リスト内 %1$d 個のアプリ（一時停止中）</string>
+    <string name="firewall_apps_summary_header">リスト内の %1$d / %2$d 個のアプリを遮断中</string>
+    <string name="empty_firewall_blocked_apps">遮断リストにアプリがありません。\n下の「アプリを追加」をタップしてください。</string>
+    <string name="action_add_firewall_app">アプリを追加</string>
+    <string name="action_remove_blocked_app">遮断リストから削除</string>
+    <string name="status_firewall_app_blocking">通信遮断中</string>
+    <string name="status_firewall_app_paused">一時停止</string>
+    <string name="msg_firewall_apps_added">%1$d個のアプリを遮断リストに追加しました</string>
+    <string name="msg_firewall_app_removed">%1$s を遮断リストから削除しました</string>
     <string name="setting_firewall_rules_title">ファイアウォールルール</string>
     <string name="setting_firewall_rules_default_sub">ルール1を設定</string>
     <string name="setting_firewall_rules_summary_single">%1$s を設定</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">ファイアウォールルールがありません。\n「ルール追加」をタップして作成してください。</string>
     <string name="title_pick_blocked_apps">通信を遮断するアプリを選択</string>
     <string name="action_done">完了</string>
-    <string name="log_firewall_toggled_on">ファイアウォール有効 (%1$d個のルール適用中)</string>
+    <string name="log_firewall_toggled_on">ファイアウォール有効 (%1$d個のアプリを遮断中)</string>
     <string name="log_firewall_toggled_off">ファイアウォール無効</string>
     <string name="log_firewall_blocked_request">ファイアウォールが %1$s から %2$s へのアクセスを遮断</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">VPN状態・カウントダウン・警告を表示するには通知権限が必要です。</string>
     <string name="action_grant_permission">許可</string>
     <string name="msg_notif_permission_denied">通知権限が拒否されました</string>
-    <string name="action_test_notification">テスト通知を送信</string>
-    <string name="msg_test_notification_sent">テスト通知を送信しました</string>
-    <string name="notif_test_title">TopProxy テスト通知</string>
-    <string name="notif_test_body">通知とVPNカウントダウンのアラートは正常に動作しています。</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">ログイン</string>
@@ -522,4 +535,76 @@
     <string name="msg_proxy_selected">プロキシを選択しました: %1$s</string>
     <string name="msg_empty_proxy_picker">保存されたプロキシがありません。接続するにはプロキシを追加してください。</string>
     <string name="cd_select_active_proxy">使用中のプロキシを選択または変更</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">バッテリー節約</string>
+    <string name="setting_battery_mode_title">モードを選択</string>
+    <string name="setting_battery_desc_title">バッテリー節約について</string>
+    <string name="setting_battery_desc_subtitle">ログ記録・送受信速度計測・状態更新のみを最適化し、通信速度には一切影響しません（デフォルト: Balance）。</string>
+    <string name="title_battery_mode_dialog">バッテリー節約モードを選択</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance（デフォルト）</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">1秒ごとの速度計測と完全なDNS・接続ログ。通信速度は最大。</string>
+    <string name="battery_mode_balance_desc">2秒ごとの速度計測と重複ログの削減。通信速度を維持しつつ電池消費を最適化。</string>
+    <string name="battery_mode_saver_desc">5秒ごとの速度計測と必須ログのみ記録。インターネット速度は低下させず電池を最大限節約します。</string>
+    <string name="battery_mode_perform_summary">Perform • 1秒計測・全ログ</string>
+    <string name="battery_mode_balance_summary">Balance（デフォルト）• バランス2秒計測</string>
+    <string name="battery_mode_saver_summary">Saver Battery • 5秒計測・最小ログ</string>
+    <string name="desc_battery_saver_dialog">バッテリー節約は、ログ記録、パケット解析、送受信速度の計測間隔などのバックグラウンド処理のみを最適化します。\n\n3つのモードすべてでプロキシ通信速度は常に最優先されます（デフォルト: Balance）：\n\n• Perform：1秒ごとの速度計測・詳細ログ。\n• Balance（デフォルト）：2秒ごとの計測・重複ログ削減。\n• Saver Battery：5秒ごとの計測・接続とエラーのみ記録。</string>
+    <string name="msg_battery_mode_saved">バッテリー節約モードを設定しました: %1$s</string>
+    <string name="log_battery_mode_changed">バッテリー節約モードを %1$s に変更しました</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">詳細設定</string>
+    <string name="setting_notif_advanced_subtitle">端末のこのアプリのシステム通知設定を直接開きます</string>
+    <string name="desc_vpn_timer_dialog">VPNを自動切断するまでの時間を選択するか、任意の分数を入力してください。</string>
+    <string name="action_go_to_advanced_settings">詳細設定へ進む</string>
+    <string name="msg_cannot_open_system_settings">この端末でシステム設定画面を開けません</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">プロキシを上部に固定</string>
+    <string name="desc_unpin_proxy">プロキシの固定を解除</string>
+    <string name="badge_pinned_proxy">固定済み</string>
+    <string name="filter_pinned">固定済み</string>
+    <string name="msg_proxy_pinned">%1$s をリストの先頭に固定しました</string>
+    <string name="msg_proxy_unpinned">%1$s の固定を解除しました</string>
+
+    <!-- Realtime Database Proxy Backup -->
+    <string name="action_sync_across_devices">現在のプロキシ一覧をクラウドに保存</string>
+    <string name="action_syncing_devices">クラウドに保存中…</string>
+    <string name="label_last_sync_at">前回のクラウド保存: %1$s</string>
+    <string name="label_never_synced">プロキシ一覧はまだクラウドに保存されていません</string>
+    <string name="msg_sync_success">%1$d件のプロキシを一覧に保存しました</string>
+    <string name="msg_sync_failed">プロキシ一覧の保存に失敗しました: %1$s</string>
+    <string name="msg_sync_requires_login">プロキシ一覧をクラウドに保存するにはGoogleでログインしてください</string>
+    <string name="log_cloud_sync_done">%1$d件のプロキシを一覧に保存しました</string>
+    <string name="msg_rtdb_not_found">Firebase ConsoleにRealtime Databaseが見つかりません</string>
+    <string name="title_confirm_save_cloud_proxies">プロキシ一覧をクラウドに保存</string>
+    <string name="msg_confirm_save_cloud_proxies">現在のすべてのプロキシをクラウドに保存しますか？古い一覧は現在の一覧に置き換えられます。保存しますか？</string>
+    <string name="action_yes">はい</string>
+    <string name="action_no">いいえ</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">クラウド</string>
+    <string name="action_filter">絞り込み</string>
+    <string name="action_filter_active">絞り込み (%1$d)</string>
+    <string name="desc_status_filter_button">ステータスでプロキシを絞り込み</string>
+    <string name="title_filter_proxy_status">プロキシのステータスで絞り込み</string>
+    <string name="desc_filter_proxy_status">表示するステータスを選択するか、「絞り込み解除」で全件表示します。</string>
+    <string name="filter_status_active">稼働中</string>
+    <string name="filter_status_error">エラー</string>
+    <string name="filter_status_unverified">未検証</string>
+    <string name="action_clear_filter">絞り込み解除</string>
+    <string name="action_apply_filter">適用</string>
+    <string name="msg_cloud_proxies_loading">クラウドからプロキシを読み込み中...</string>
+    <string name="msg_cloud_proxies_count">クラウド: %1$d件</string>
+    <string name="msg_cloud_proxies_empty">クラウドに保存されたプロキシはまだありません</string>
+    <string name="msg_cloud_proxies_requires_login">クラウドのプロキシを読み込むにはGoogleでログインしてください</string>
+    <string name="action_cloud_save_local">端末に保存</string>
+    <string name="action_sign_in">ログイン</string>
+    <string name="action_refresh">更新</string>
+    <string name="msg_cloud_imported_count">クラウドから%1$d件のプロキシを保存しました</string>
+    <string name="msg_cloud_all_already_local">クラウドのプロキシはすべてローカル一覧にあります</string>
+    <string name="msg_cloud_proxy_deleted">クラウド一覧からプロキシを削除しました</string>
 </resources>

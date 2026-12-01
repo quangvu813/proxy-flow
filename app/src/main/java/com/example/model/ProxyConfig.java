@@ -186,6 +186,8 @@ public class ProxyConfig {
     private long lastCheckedAt;
     private int failCount;
     private int sortOrder;
+    private boolean pinned;
+    private long pinnedAt;
 
     public ProxyConfig() {
         this.name = "";
@@ -204,6 +206,8 @@ public class ProxyConfig {
         this.lastCheckedAt = 0L;
         this.failCount = 0;
         this.sortOrder = 0;
+        this.pinned = false;
+        this.pinnedAt = 0L;
     }
 
     public ProxyConfig(long id, String name, String host, int port, String username, String password,
@@ -259,11 +263,14 @@ public class ProxyConfig {
     }
 
     public ProxyConfig copy() {
-        return new ProxyConfig(
+        ProxyConfig copy = new ProxyConfig(
                 id, name, protocol, host, port, authMethod, username, password,
                 dnsMode, customDns, enabled, latencyMs, exitIp, country,
                 lastCheckedAt, failCount, sortOrder
         );
+        copy.setPinned(pinned);
+        copy.setPinnedAt(pinnedAt);
+        return copy;
     }
 
     public long getId() { return id; }
@@ -323,6 +330,19 @@ public class ProxyConfig {
 
     public int getSortOrder() { return sortOrder; }
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
+
+    public boolean isPinned() { return pinned; }
+    public void setPinned(boolean pinned) {
+        this.pinned = pinned;
+        if (!pinned) {
+            this.pinnedAt = 0L;
+        } else if (this.pinnedAt <= 0L) {
+            this.pinnedAt = System.currentTimeMillis();
+        }
+    }
+
+    public long getPinnedAt() { return pinnedAt; }
+    public void setPinnedAt(long pinnedAt) { this.pinnedAt = Math.max(0L, pinnedAt); }
 
     public boolean isSocks5Protocol() {
         return getProtocol().isSocks5();
@@ -627,6 +647,8 @@ public class ProxyConfig {
                 && enabled == that.enabled
                 && latencyMs == that.latencyMs
                 && failCount == that.failCount
+                && pinned == that.pinned
+                && pinnedAt == that.pinnedAt
                 && protocol == that.protocol
                 && authMethod == that.authMethod
                 && dnsMode == that.dnsMode
@@ -642,6 +664,6 @@ public class ProxyConfig {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, protocol, host, port, authMethod, username, password,
-                dnsMode, customDns, enabled, latencyMs, exitIp, country, failCount);
+                dnsMode, customDns, enabled, latencyMs, exitIp, country, failCount, pinned, pinnedAt);
     }
 }

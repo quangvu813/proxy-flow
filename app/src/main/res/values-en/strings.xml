@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (Portuguese)</string>
     <string name="lang_system">Follow System Language</string>
     <string name="setting_auto_stop_title">Auto stop</string>
-    <string name="setting_auto_stop_subtitle">Automatically stop service when disconnected</string>
+    <string name="setting_auto_stop_subtitle">Automatically stop when proxy disconnects</string>
     <string name="settings_group_appearance">Appearance</string>
     <string name="settings_group_proxy">Proxy</string>
     <string name="setting_theme_label">Theme</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">Firewall</string>
     <string name="setting_firewall_enable_title">Enable firewall</string>
     <string name="setting_firewall_enable_subtitle">Block certain apps from accessing the internet</string>
+    <string name="setting_firewall_enable_subtitle_count">Block certain apps from accessing the internet (%1$d apps blocked)</string>
+    <string name="firewall_selected_apps_count">%1$d apps selected to block internet</string>
+    <string name="msg_firewall_apps_saved">Firewall settings saved</string>
+    <string name="badge_firewall_blocked">Blocked</string>
+    <string name="setting_firewall_blocked_apps_title">Internet Block List</string>
+    <string name="setting_firewall_apps_disabled_sub">Enable firewall to add apps to the block list</string>
+    <string name="setting_firewall_apps_empty_sub">No apps added • Tap to add apps</string>
+    <string name="setting_firewall_apps_count_sub">Blocking internet access for %1$d apps</string>
+    <string name="setting_firewall_apps_paused_sub">%1$d apps in list (paused)</string>
+    <string name="firewall_apps_summary_header">Blocking %1$d / %2$d apps in list</string>
+    <string name="empty_firewall_blocked_apps">No apps in the block list.\nTap \"Add app\" below to add apps.</string>
+    <string name="action_add_firewall_app">Add app</string>
+    <string name="action_remove_blocked_app">Remove from block list</string>
+    <string name="status_firewall_app_blocking">Blocking Internet</string>
+    <string name="status_firewall_app_paused">Paused</string>
+    <string name="msg_firewall_apps_added">Added %1$d apps to block list</string>
+    <string name="msg_firewall_app_removed">Removed %1$s from block list</string>
     <string name="setting_firewall_rules_title">Firewall rules</string>
     <string name="setting_firewall_rules_default_sub">Configure Rule 1</string>
     <string name="setting_firewall_rules_summary_single">Configure %1$s</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">No firewall rules configured.\nTap "Add rule" to create one.</string>
     <string name="title_pick_blocked_apps">Select Apps to Block Internet</string>
     <string name="action_done">Done</string>
-    <string name="log_firewall_toggled_on">Firewall enabled (%1$d active rules)</string>
+    <string name="log_firewall_toggled_on">Firewall enabled (%1$d apps blocked)</string>
     <string name="log_firewall_toggled_off">Firewall disabled</string>
     <string name="log_firewall_blocked_request">Firewall blocked %1$s from accessing %2$s</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">Notification permission is required to display VPN status, countdown, and alerts.</string>
     <string name="action_grant_permission">Allow</string>
     <string name="msg_notif_permission_denied">Notification permission denied</string>
-    <string name="action_test_notification">Send test notification</string>
-    <string name="msg_test_notification_sent">Test notification sent</string>
-    <string name="notif_test_title">TopProxy Test Notification</string>
-    <string name="notif_test_body">Notifications and VPN countdown alerts are working properly.</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">Login</string>
@@ -524,16 +537,20 @@
     <string name="cd_select_active_proxy">Select or switch active proxy</string>
 
     <!-- Cross-Device Cloud Sync & Admin Dashboard -->
-    <string name="action_sync_across_devices">Sync across devices</string>
-    <string name="action_syncing_devices">Syncing…</string>
+    <string name="action_sync_across_devices">Save current proxy list to cloud</string>
+    <string name="action_syncing_devices">Saving to cloud…</string>
     <string name="action_open_admin_dashboard">Admin Dashboard</string>
     <string name="badge_admin_account">Administrator</string>
-    <string name="label_last_sync_at">Last synced: %1$s</string>
-    <string name="label_never_synced">Not yet synced to cloud</string>
-    <string name="msg_sync_success">Sync complete: uploaded %1$d, downloaded %2$d (%3$d total Proxies)</string>
-    <string name="msg_sync_failed">Sync failed: %1$s</string>
-    <string name="msg_sync_requires_login">Please sign in with Google to sync across devices</string>
-    <string name="log_cloud_sync_done">Cloud sync: +%1$d uploaded, +%2$d downloaded</string>
+    <string name="label_last_sync_at">Last saved to cloud: %1$s</string>
+    <string name="label_never_synced">Proxy list not saved to cloud yet</string>
+    <string name="msg_sync_success">Saved %1$d proxies to list</string>
+    <string name="msg_sync_failed">Failed to save proxy list: %1$s</string>
+    <string name="msg_sync_requires_login">Please sign in with Google to save your proxy list to the cloud</string>
+    <string name="log_cloud_sync_done">Saved %1$d proxies to list</string>
+    <string name="title_confirm_save_cloud_proxies">Save proxy list to cloud</string>
+    <string name="msg_confirm_save_cloud_proxies">Save all current proxies to the cloud? The old list will be replaced by your current list. Do you want to save?</string>
+    <string name="action_yes">Yes</string>
+    <string name="action_no">No</string>
 
     <string name="msg_firestore_permission_denied">Permission denied by Firebase security rules</string>
     <string name="msg_firestore_unavailable">Firebase service unavailable, please try again</string>
@@ -541,6 +558,7 @@
     <string name="msg_sync_no_network">No internet connection. Please check Wi-Fi or mobile data and try again</string>
     <string name="msg_firestore_quota_exceeded">Daily Firebase quota exceeded</string>
     <string name="msg_firestore_generic_error">Firebase data error</string>
+    <string name="msg_rtdb_not_found">Realtime Database instance not found in Firebase Console</string>
 
     <string name="title_admin_dashboard">Firebase Admin Stats</string>
     <string name="desc_refresh_stats">Refresh statistics</string>
@@ -551,21 +569,10 @@
     <string name="admin_hero_loading">Loading live metrics from Firebase…</string>
     <string name="admin_kpi_total_users">Users</string>
     <string name="admin_kpi_total_proxies">Synced Proxies</string>
-    <string name="admin_kpi_total_syncs">Sync Runs</string>
     <string name="admin_kpi_active_24h">Active 24h</string>
-    <string name="admin_kpi_active_24h_sub">%1$d syncs in 24h</string>
-    <string name="admin_kpi_working_proxies">Working Proxies</string>
-    <string name="admin_kpi_working_sub">%1$d%% healthy</string>
-    <string name="admin_kpi_firewall_users">Firewall Enabled</string>
-    <string name="admin_kpi_private_routing">Private Routing</string>
-    <string name="admin_kpi_users_ratio">%1$d / %2$d accounts</string>
     <string name="admin_section_users">Firebase Users (%1$d)</string>
-    <string name="admin_section_sync_events">Recent Sync Activity (%1$d)</string>
     <string name="admin_empty_users">No synced users found in Firebase yet.</string>
-    <string name="admin_empty_events">No sync events recorded yet.</string>
-    <string name="admin_user_proxy_summary">%1$d Proxies (%2$d working) • %3$d syncs</string>
-    <string name="admin_user_device_line">%1$s • v%2$s</string>
-    <string name="admin_event_counts_summary">↑ %1$d uploaded • ↓ %2$d downloaded • %3$d total</string>
+    <string name="admin_user_proxy_summary">%1$d Synced Proxies</string>
     <string name="admin_badge_admin_short">ADMIN</string>
     <string name="label_account_uid">UID: %1$s</string>
     <string name="action_copy_uid">Copy UID</string>
@@ -583,4 +590,61 @@
     <string name="msg_admin_ads_enabled">Enabled ads for the entire app</string>
     <string name="msg_admin_ads_disabled">Disabled ads for the entire app</string>
     <string name="msg_admin_ads_update_failed">Failed to update ads status: %1$s</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">Battery Saver</string>
+    <string name="setting_battery_mode_title">Choose mode</string>
+    <string name="setting_battery_desc_title">About Battery Saver</string>
+    <string name="setting_battery_desc_subtitle">Optimizes only logs, send/receive speed metering &amp; status polling; never affects internet speed (default: Balance).</string>
+    <string name="title_battery_mode_dialog">Choose Battery Saver Mode</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance (Default)</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">1s send/receive speed metering and full DNS &amp; connection logging. Full internet speed.</string>
+    <string name="battery_mode_balance_desc">2s speed metering and deduplicated traffic logs. Balanced battery usage with full internet speed.</string>
+    <string name="battery_mode_saver_desc">5s speed metering and essential-only logs for maximum battery savings. Internet access speed stays untouched.</string>
+    <string name="battery_mode_perform_summary">Perform • 1s speed metering &amp; full logs</string>
+    <string name="battery_mode_balance_summary">Balance (Default) • Balanced logs &amp; 2s metering</string>
+    <string name="battery_mode_saver_summary">Saver Battery • 5s metering &amp; minimal logs</string>
+    <string name="desc_battery_saver_dialog">Battery Saver optimizes only background logging, packet inspection, and send/receive speed metering intervals.\n\nYour internet and proxy throughput always stays at maximum priority across all 3 modes (default is Balance):\n\n• Perform: 1s speed metering &amp; notification updates with full detailed logs.\n• Balance (Default): 2s speed metering with deduplicated logs.\n• Saver Battery: 5s speed metering with essential connection &amp; error logs only.</string>
+    <string name="msg_battery_mode_saved">Battery Saver mode set to: %1$s</string>
+    <string name="log_battery_mode_changed">Battery Saver mode changed to %1$s</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">Advanced settings</string>
+    <string name="setting_notif_advanced_subtitle">Open system notification settings directly for this app</string>
+    <string name="desc_vpn_timer_dialog">Choose how long before the VPN disconnects automatically, or enter a custom duration.</string>
+    <string name="action_go_to_advanced_settings">Go to advanced settings</string>
+    <string name="msg_cannot_open_system_settings">Unable to open system settings on this device</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">Pin proxy to top</string>
+    <string name="desc_unpin_proxy">Unpin proxy</string>
+    <string name="badge_pinned_proxy">Pinned</string>
+    <string name="filter_pinned">Pinned</string>
+    <string name="msg_proxy_pinned">Pinned %1$s to top of list</string>
+    <string name="msg_proxy_unpinned">Unpinned %1$s</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">Cloud</string>
+    <string name="action_filter">Filter</string>
+    <string name="action_filter_active">Filter (%1$d)</string>
+    <string name="desc_status_filter_button">Filter proxies by status</string>
+    <string name="title_filter_proxy_status">Filter by proxy status</string>
+    <string name="desc_filter_proxy_status">Check one or more statuses to filter, or tap Clear filter to show all.</string>
+    <string name="filter_status_active">Active</string>
+    <string name="filter_status_error">Failed</string>
+    <string name="filter_status_unverified">Unverified</string>
+    <string name="action_clear_filter">Clear filter</string>
+    <string name="action_apply_filter">Apply</string>
+    <string name="msg_cloud_proxies_loading">Loading proxies from Cloud...</string>
+    <string name="msg_cloud_proxies_count">Cloud: %1$d proxies</string>
+    <string name="msg_cloud_proxies_empty">No proxies saved on Cloud yet</string>
+    <string name="msg_cloud_proxies_requires_login">Sign in with Google to load Cloud proxies</string>
+    <string name="action_cloud_save_local">Save locally</string>
+    <string name="action_sign_in">Sign in</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="msg_cloud_imported_count">Saved %1$d Cloud proxies locally</string>
+    <string name="msg_cloud_all_already_local">All Cloud proxies are already in your local list</string>
+    <string name="msg_cloud_proxy_deleted">Removed proxy from Cloud list</string>
 </resources>

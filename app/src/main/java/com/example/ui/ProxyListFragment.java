@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
@@ -15,6 +16,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -31,6 +33,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.R;
 import com.example.ads.AppOpenAdManager;
+import com.example.auth.GoogleAuthManager;
+import com.example.data.CloudSyncManager;
 import com.example.data.ProxyFileHelper;
 import com.example.data.ProxyRepository;
 import com.example.model.ProxyConfig;
@@ -39,6 +43,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
@@ -54,9 +59,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Fragment managing the saved HTTP proxy list: search, filter, add/edit,
- * bulk import (paste or .txt file), export to .txt file via SAF, live latency testing,
- * and 1-tap connection.
+ * Fragment managing the saved HTTP/SOCKS proxy list: search, 3 primary tabs
+ * (All, Pinned, Cloud), multi-select status filter (Active, Failed, Unverified),
+ * add/edit, bulk import/export, live latency testing, and 1-tap connection.
  */
 public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnProxyActionListener {
 
@@ -65,9 +70,18 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
     private final ExecutorService fileIoExecutor = Executors.newSingleThreadExecutor();
 
     private static final String BUY_PROXY_URL = "https://topproxy.vn/";
+    private static final int TAB_ALL = 0;
+    private static final int TAB_PINNED = 1;
+    private static final int TAB_CLOUD = 2;
 
     private TextInputEditText etSearch;
     private ChipGroup chipGroupFilter;
+    private MaterialButton btnStatusFilter;
+    private MaterialCardView cardCloudProxiesBar;
+    private TextView tvCloudProxiesStatus;
+    private MaterialButton btnCloudImportLocal;
+    private MaterialButton btnCloudSignIn;
+    private ImageButton btnCloudRefresh;
     private MaterialButton btnBuyProxy;
     private MaterialButton btnTestAll;
     private MaterialButton btnImportBulk;
@@ -83,8 +97,17 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
     private TextInputEditText activeBulkImportInput;
 
     private List<ProxyConfig> allProxies = new ArrayList<>();
+    private List<ProxyConfig> rawCloudProxies = new ArrayList<>();
     private String searchQuery = "";
-    private int filterMode = 0; // 0 = all, 1 = online, 2 = error
+    private int primaryTab = TAB_ALL;
+    private boolean filterStatusActive = false;
+    private boolean filterStatusError = false;
+    private boolean filterStatusUnverified = false;
+    private boolean isCloudLoading = false;
+    private boolean hasLoadedCloudOnce = false;
+    private boolean cloudRequiresLogin = false;
+    @Nullable
+    private String cloudErrorMessage = null;
     private int lastShownBatchEventId = 0;
 
     private final ActivityResultLauncher<Intent> detailLauncher =
@@ -128,6 +151,12 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
 
         etSearch = view.findViewById(R.id.et_search_proxy);
         chipGroupFilter = view.findViewById(R.id.chip_group_filter);
+        btnStatusFilter = view.findViewById(R.id.btn_status_filter);
+        cardCloudProxiesBar = view.findViewById(R.id.card_cloud_proxies_bar);
+        tvCloudProxiesStatus = view.findViewById(R.id.tv_cloud_proxies_status);
+        btnCloudImportLocal = view.findViewById(R.id.btn_cloud_import_local);
+        btnCloudSignIn = view.findViewById(R.id.btn_cloud_sign_in);
+        btnCloudRefresh = view.findViewById(R.id.btn_cloud_refresh);
         btnBuyProxy = view.findViewById(R.id.btn_buy_proxy);
         btnTestAll = view.findViewById(R.id.btn_test_all);
         btnImportBulk = view.findViewById(R.id.btn_import_bulk);
@@ -153,15 +182,34 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
         });
 
         chipGroupFilter.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            if (checkedIds.contains(R.id.chip_filter_online)) {
-                filterMode = 1;
-            } else if (checkedIds.contains(R.id.chip_filter_error)) {
-                filterMode = 2;
+            if (checkedIds.contains(R.id.chip_filter_pinned)) {
+                primaryTab = TAB_PINNED;
+            } else if (checkedIds.contains(R.id.chip_filter_cloud)) {
+                primaryTab = TAB_CLOUD;
+                if (!hasLoadedCloudOnce && !isCloudLoading) {
+                    loadCloudProxies();
+                }
             } else {
-                filterMode = 0;
+                primaryTab = TAB_ALL;
             }
+            updateCloudBarUi();
             applyFilter();
         });
+
+        if (btnStatusFilter != null) {
+            btnStatusFilter.setOnClickListener(v -> showStatusFilterDialog());
+            updateStatusFilterButtonUi();
+        }
+        if (btnCloudRefresh != null) {
+            btnCloudRefresh.setOnClickListener(v -> loadCloudProxies());
+        }
+        if (btnCloudSignIn != null) {
+            btnCloudSignIn.setOnClickListener(v ->
+                    startActivity(new Intent(requireContext(), GoogleLoginActivity.class)));
+        }
+        if (btnCloudImportLocal != null) {
+            btnCloudImportLocal.setOnClickListener(v -> importAllCloudProxiesLocally());
+        }
 
         fabAddProxy.setOnClickListener(v -> openAddEditProxyScreen(-1L));
 
@@ -230,15 +278,204 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
                 }
             }
         });
+
+        updateCloudBarUi();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (primaryTab == TAB_CLOUD && !isCloudLoading
+                && (cloudRequiresLogin || !hasLoadedCloudOnce)
+                && GoogleAuthManager.getCurrentUser(requireContext()) != null) {
+            loadCloudProxies();
+        }
+    }
+
+    private boolean hasActiveStatusFilter() {
+        return filterStatusActive || filterStatusError || filterStatusUnverified;
+    }
+
+    private void showStatusFilterDialog() {
+        View dialogView = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_proxy_status_filter, null);
+        View rowActive = dialogView.findViewById(R.id.row_filter_status_active);
+        View rowError = dialogView.findViewById(R.id.row_filter_status_error);
+        View rowUnverified = dialogView.findViewById(R.id.row_filter_status_unverified);
+        MaterialCheckBox cbActive = dialogView.findViewById(R.id.cb_filter_status_active);
+        MaterialCheckBox cbError = dialogView.findViewById(R.id.cb_filter_status_error);
+        MaterialCheckBox cbUnverified = dialogView.findViewById(R.id.cb_filter_status_unverified);
+
+        cbActive.setChecked(filterStatusActive);
+        cbError.setChecked(filterStatusError);
+        cbUnverified.setChecked(filterStatusUnverified);
+
+        rowActive.setOnClickListener(v -> cbActive.toggle());
+        rowError.setOnClickListener(v -> cbError.toggle());
+        rowUnverified.setOnClickListener(v -> cbUnverified.toggle());
+
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.title_filter_proxy_status)
+                .setView(dialogView)
+                .setNeutralButton(R.string.action_clear_filter, (d, which) ->
+                        setStatusFilters(false, false, false))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_apply_filter, (d, which) ->
+                        setStatusFilters(cbActive.isChecked(), cbError.isChecked(), cbUnverified.isChecked()))
+                .show();
+    }
+
+    private void setStatusFilters(boolean active, boolean error, boolean unverified) {
+        this.filterStatusActive = active;
+        this.filterStatusError = error;
+        this.filterStatusUnverified = unverified;
+        updateStatusFilterButtonUi();
+        applyFilter();
+    }
+
+    private void updateStatusFilterButtonUi() {
+        if (btnStatusFilter == null || !isAdded()) {
+            return;
+        }
+        Context ctx = requireContext();
+        boolean active = hasActiveStatusFilter();
+        btnStatusFilter.setSelected(active);
+        if (active) {
+            int bg = ContextCompat.getColor(ctx, R.color.md_theme_primary);
+            int fg = ContextCompat.getColor(ctx, R.color.md_theme_onPrimary);
+            btnStatusFilter.setBackgroundTintList(ColorStateList.valueOf(bg));
+            btnStatusFilter.setStrokeColor(ColorStateList.valueOf(bg));
+            btnStatusFilter.setTextColor(fg);
+            btnStatusFilter.setIconTint(ColorStateList.valueOf(fg));
+            int count = (filterStatusActive ? 1 : 0)
+                    + (filterStatusError ? 1 : 0)
+                    + (filterStatusUnverified ? 1 : 0);
+            btnStatusFilter.setText(getString(R.string.action_filter_active, count));
+        } else {
+            int bg = ContextCompat.getColor(ctx, R.color.md_theme_surface);
+            int stroke = ContextCompat.getColor(ctx, R.color.md_theme_outline);
+            int fg = ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant);
+            btnStatusFilter.setBackgroundTintList(ColorStateList.valueOf(bg));
+            btnStatusFilter.setStrokeColor(ColorStateList.valueOf(stroke));
+            btnStatusFilter.setTextColor(fg);
+            btnStatusFilter.setIconTint(ColorStateList.valueOf(fg));
+            btnStatusFilter.setText(R.string.action_filter);
+        }
+    }
+
+    private void loadCloudProxies() {
+        if (!isAdded() || isCloudLoading) {
+            return;
+        }
+        isCloudLoading = true;
+        cloudRequiresLogin = false;
+        cloudErrorMessage = null;
+        updateCloudBarUi();
+
+        Context appCtx = requireContext().getApplicationContext();
+        CloudSyncManager.fetchCloudProxies(appCtx, new CloudSyncManager.FetchCloudProxiesCallback() {
+            @Override
+            public void onLoaded(@NonNull List<ProxyConfig> proxies) {
+                isCloudLoading = false;
+                hasLoadedCloudOnce = true;
+                cloudRequiresLogin = false;
+                cloudErrorMessage = null;
+                rawCloudProxies = proxies;
+                if (isAdded()) {
+                    updateCloudBarUi();
+                    applyFilter();
+                }
+            }
+
+            @Override
+            public void onError(@NonNull String message) {
+                isCloudLoading = false;
+                cloudErrorMessage = message;
+                cloudRequiresLogin = GoogleAuthManager.getCurrentUser(appCtx) == null;
+                if (isAdded()) {
+                    updateCloudBarUi();
+                    applyFilter();
+                }
+            }
+        });
+    }
+
+    private void importAllCloudProxiesLocally() {
+        if (rawCloudProxies.isEmpty() || !isAdded()) {
+            return;
+        }
+        viewModel.importCloudProxies(rawCloudProxies, count -> {
+            if (!isAdded()) {
+                return;
+            }
+            requireActivity().runOnUiThread(() -> Toast.makeText(
+                    requireContext(),
+                    count > 0
+                            ? getString(R.string.msg_cloud_imported_count, count)
+                            : getString(R.string.msg_cloud_all_already_local),
+                    Toast.LENGTH_SHORT
+            ).show());
+        });
+    }
+
+    private void updateCloudBarUi() {
+        if (cardCloudProxiesBar == null || !isAdded()) {
+            return;
+        }
+        if (primaryTab != TAB_CLOUD) {
+            cardCloudProxiesBar.setVisibility(View.GONE);
+            return;
+        }
+        cardCloudProxiesBar.setVisibility(View.VISIBLE);
+        if (isCloudLoading) {
+            tvCloudProxiesStatus.setText(R.string.msg_cloud_proxies_loading);
+            tvCloudProxiesStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.md_theme_onSurface));
+            btnCloudSignIn.setVisibility(View.GONE);
+            btnCloudImportLocal.setVisibility(View.GONE);
+            btnCloudRefresh.setEnabled(false);
+        } else if (cloudRequiresLogin) {
+            tvCloudProxiesStatus.setText(R.string.msg_cloud_proxies_requires_login);
+            tvCloudProxiesStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.md_theme_onSurfaceVariant));
+            btnCloudSignIn.setVisibility(View.VISIBLE);
+            btnCloudImportLocal.setVisibility(View.GONE);
+            btnCloudRefresh.setEnabled(true);
+        } else if (cloudErrorMessage != null && !cloudErrorMessage.isEmpty()) {
+            tvCloudProxiesStatus.setText(cloudErrorMessage);
+            tvCloudProxiesStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.status_error));
+            btnCloudSignIn.setVisibility(View.GONE);
+            btnCloudImportLocal.setVisibility(View.GONE);
+            btnCloudRefresh.setEnabled(true);
+        } else {
+            int count = rawCloudProxies.size();
+            tvCloudProxiesStatus.setText(count > 0
+                    ? getString(R.string.msg_cloud_proxies_count, count)
+                    : getString(R.string.msg_cloud_proxies_empty));
+            tvCloudProxiesStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.md_theme_onSurface));
+            btnCloudSignIn.setVisibility(View.GONE);
+            btnCloudImportLocal.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+            btnCloudRefresh.setEnabled(true);
+        }
     }
 
     private void applyFilter() {
-        List<ProxyConfig> filtered = new ArrayList<>();
-        for (ProxyConfig p : allProxies) {
-            if (filterMode == 1 && p.getLatencyMs() <= 0) {
-                continue;
+        List<ProxyConfig> baseList;
+        if (primaryTab == TAB_CLOUD) {
+            baseList = CloudSyncManager.mergeCloudWithLocalTelemetry(rawCloudProxies, allProxies);
+        } else if (primaryTab == TAB_PINNED) {
+            baseList = new ArrayList<>();
+            for (ProxyConfig p : allProxies) {
+                if (p.isPinned()) {
+                    baseList.add(p);
+                }
             }
-            if (filterMode == 2 && p.getLatencyMs() != ProxyConfig.LATENCY_FAILED) {
+        } else {
+            baseList = allProxies;
+        }
+
+        boolean statusFiltering = hasActiveStatusFilter();
+        List<ProxyConfig> filtered = new ArrayList<>();
+        for (ProxyConfig p : baseList) {
+            if (statusFiltering && !matchesStatusFilter(p)) {
                 continue;
             }
             if (!searchQuery.isEmpty()) {
@@ -255,6 +492,16 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
         boolean isEmpty = filtered.isEmpty();
         layoutEmpty.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         recyclerProxies.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+    }
+
+    private boolean matchesStatusFilter(@NonNull ProxyConfig p) {
+        long lat = p.getLatencyMs();
+        boolean isFailed = lat == ProxyConfig.LATENCY_FAILED;
+        boolean isUntested = lat == ProxyConfig.LATENCY_UNTESTED;
+        boolean isActive = !isFailed && !isUntested && lat >= 0;
+        return (filterStatusActive && isActive)
+                || (filterStatusError && isFailed)
+                || (filterStatusUnverified && isUntested);
     }
 
     private void openBuyProxyPage() {
@@ -488,32 +735,107 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
         super.onDestroy();
     }
 
+    private void ensureLocalProxyAndRun(@NonNull ProxyConfig proxy, @NonNull java.util.function.Consumer<ProxyConfig> action) {
+        if (proxy.getId() > 0) {
+            action.accept(proxy);
+            return;
+        }
+        ProxyConfig copy = proxy.copy();
+        copy.setId(0L);
+        viewModel.saveProxy(copy, () -> {
+            if (isAdded()) {
+                requireActivity().runOnUiThread(() -> action.accept(copy));
+            }
+        });
+    }
+
     @Override
     public void onConnectProxy(ProxyConfig proxy) {
-        if (getActivity() instanceof ConnectFragment.HostActions) {
-            ((ConnectFragment.HostActions) getActivity()).onRequestConnectProxy(proxy.getId());
-        }
+        if (proxy == null) return;
+        ensureLocalProxyAndRun(proxy, saved -> {
+            if (getActivity() instanceof ConnectFragment.HostActions) {
+                ((ConnectFragment.HostActions) getActivity()).onRequestConnectProxy(saved.getId());
+            }
+        });
     }
 
     @Override
     public void onTestProxy(ProxyConfig proxy) {
-        Intent intent = new Intent(requireContext(), ProxyDetailActivity.class);
-        intent.putExtra(ProxyDetailActivity.EXTRA_PROXY_ID, proxy.getId());
-        detailLauncher.launch(intent);
+        if (proxy == null) return;
+        ensureLocalProxyAndRun(proxy, saved -> {
+            Intent intent = new Intent(requireContext(), ProxyDetailActivity.class);
+            intent.putExtra(ProxyDetailActivity.EXTRA_PROXY_ID, saved.getId());
+            detailLauncher.launch(intent);
+        });
     }
 
     @Override
     public void onEditProxy(ProxyConfig proxy) {
-        openAddEditProxyScreen(proxy.getId());
+        if (proxy == null) return;
+        ensureLocalProxyAndRun(proxy, saved -> openAddEditProxyScreen(saved.getId()));
     }
 
     @Override
     public void onDeleteProxy(ProxyConfig proxy) {
+        if (proxy == null) return;
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.msg_delete_confirm_title)
                 .setMessage(getString(R.string.msg_delete_confirm_body, proxy.getAddressDisplay()))
                 .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_delete, (d, which) -> viewModel.deleteProxy(proxy.getId()))
+                .setPositiveButton(R.string.action_delete, (d, which) -> {
+                    if (proxy.getId() > 0) {
+                        viewModel.deleteProxy(proxy.getId());
+                    } else {
+                        CloudSyncManager.deleteCloudProxy(requireContext(), proxy, new CloudSyncManager.DeleteCloudProxyCallback() {
+                            @Override
+                            public void onDeleted() {
+                                String targetKey = CloudSyncManager.buildProxyDocKey(proxy);
+                                List<ProxyConfig> next = new ArrayList<>();
+                                for (ProxyConfig item : rawCloudProxies) {
+                                    if (!CloudSyncManager.buildProxyDocKey(item).equals(targetKey)) {
+                                        next.add(item);
+                                    }
+                                }
+                                rawCloudProxies = next;
+                                if (isAdded()) {
+                                    updateCloudBarUi();
+                                    applyFilter();
+                                    Toast.makeText(requireContext(), R.string.msg_cloud_proxy_deleted, Toast.LENGTH_SHORT).show();
+                                }
+                            }
+
+                            @Override
+                            public void onError(@NonNull String message) {
+                                if (isAdded()) {
+                                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                                }
+                            }
+                        });
+                    }
+                })
                 .show();
+    }
+
+    @Override
+    public void onTogglePinProxy(ProxyConfig proxy) {
+        if (proxy == null) return;
+        boolean nextPinned = !proxy.isPinned();
+        if (proxy.getId() > 0) {
+            viewModel.setProxyPinned(proxy.getId(), nextPinned);
+        } else {
+            ProxyConfig copy = proxy.copy();
+            copy.setId(0L);
+            copy.setPinned(nextPinned);
+            viewModel.saveProxy(copy, null);
+        }
+        Toast.makeText(
+                requireContext(),
+                getString(nextPinned ? R.string.msg_proxy_pinned : R.string.msg_proxy_unpinned,
+                        proxy.getDisplayTitle()),
+                Toast.LENGTH_SHORT
+        ).show();
+        if (nextPinned && recyclerProxies != null) {
+            recyclerProxies.post(() -> recyclerProxies.scrollToPosition(0));
+        }
     }
 }

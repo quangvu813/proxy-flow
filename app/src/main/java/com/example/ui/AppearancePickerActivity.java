@@ -22,16 +22,22 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 
 import com.example.R;
+import com.example.data.ProxyLogFormatter;
+import com.example.data.ProxyRepository;
 import com.example.data.SettingsPreferences;
 import com.example.data.SettingsPreferences.AppLanguage;
+import com.example.data.SettingsPreferences.BatteryMode;
 import com.example.data.SettingsPreferences.ThemeMode;
+import com.example.model.ProxyLogEntry;
+import com.example.network.ProxyRuntimeManager;
+import com.example.network.ProxyVpnService;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.card.MaterialCardView;
 
 import java.util.Locale;
 
 /**
- * Dedicated full-screen selector for Light/Dark Theme and Display Language.
+ * Dedicated full-screen selector for Light/Dark Theme, Display Language, and Battery Saver Mode.
  * Language selection displays a prominent "Follow System Language" card at the top
  * followed by a 2-column (3-column on tablets) grid of flag & native-name tiles.
  */
@@ -40,6 +46,7 @@ public class AppearancePickerActivity extends AppCompatActivity {
     public static final String EXTRA_PICKER_MODE = "extra_picker_mode";
     public static final String MODE_THEME = "theme";
     public static final String MODE_LANGUAGE = "language";
+    public static final String MODE_BATTERY_SAVER = "battery_saver";
 
     @NonNull
     public static Intent createIntent(@NonNull Context context, @NonNull String mode) {
@@ -63,7 +70,13 @@ public class AppearancePickerActivity extends AppCompatActivity {
 
         settingsPrefs = new SettingsPreferences(this);
         String extraMode = getIntent() != null ? getIntent().getStringExtra(EXTRA_PICKER_MODE) : null;
-        pickerMode = MODE_THEME.equals(extraMode) ? MODE_THEME : MODE_LANGUAGE;
+        if (MODE_THEME.equals(extraMode)) {
+            pickerMode = MODE_THEME;
+        } else if (MODE_BATTERY_SAVER.equals(extraMode)) {
+            pickerMode = MODE_BATTERY_SAVER;
+        } else {
+            pickerMode = MODE_LANGUAGE;
+        }
 
         MaterialToolbar toolbar = findViewById(R.id.appearance_picker_toolbar);
         toolbar.setNavigationOnClickListener(v -> finish());
@@ -102,6 +115,14 @@ public class AppearancePickerActivity extends AppCompatActivity {
             tvHeaderTitle.setText(R.string.section_theme);
             tvHeaderSubtitle.setText(R.string.section_theme_subtitle);
             renderThemeOptions();
+        } else if (MODE_BATTERY_SAVER.equals(pickerMode)) {
+            toolbar.setTitle(R.string.title_battery_mode_dialog);
+            cardPickerBanner.setVisibility(View.VISIBLE);
+            cardSystemLanguage.setVisibility(View.GONE);
+            ivHeaderIcon.setImageResource(R.drawable.ic_battery_saver);
+            tvHeaderTitle.setText(R.string.settings_group_battery_saver);
+            tvHeaderSubtitle.setText(R.string.setting_battery_desc_subtitle);
+            renderBatteryModeOptions();
         } else {
             toolbar.setTitle(R.string.section_language);
             cardPickerBanner.setVisibility(View.GONE);
@@ -145,6 +166,51 @@ public class AppearancePickerActivity extends AppCompatActivity {
                     mode == current,
                     () -> {
                         settingsPrefs.setThemeMode(mode);
+                        finish();
+                    }
+            );
+        }
+    }
+
+    private void renderBatteryModeOptions() {
+        optionsContainer.removeAllViews();
+        BatteryMode current = settingsPrefs.getBatteryMode();
+        ProxyRepository repository = ProxyRepository.getInstance(this);
+        BatteryMode[] modes = new BatteryMode[]{
+                BatteryMode.PERFORMANCE,
+                BatteryMode.BALANCE,
+                BatteryMode.BATTERY_SAVER
+        };
+        int[] icons = new int[]{
+                R.drawable.ic_speed,
+                R.drawable.ic_shield,
+                R.drawable.ic_battery_saver
+        };
+
+        for (int i = 0; i < modes.length; i++) {
+            BatteryMode mode = modes[i];
+            String title = SettingsUiHelper.formatBatteryModeTitle(this, mode);
+            String desc = SettingsUiHelper.formatBatteryModeDetail(this, mode);
+            SettingsUiHelper.addPickerOptionCard(
+                    this,
+                    optionsContainer,
+                    icons[i],
+                    null,
+                    title,
+                    desc,
+                    mode == current,
+                    () -> {
+                        settingsPrefs.setBatteryMode(mode);
+                        repository.addLog(ProxyLogEntry.Level.INFO,
+                                ProxyLogFormatter.getString(this, R.string.log_battery_mode_changed, title));
+                        if (ProxyRuntimeManager.getInstance().getCurrentStatus().isRunning()) {
+                            ProxyVpnService.updateBatteryMode(this);
+                        }
+                        android.widget.Toast.makeText(
+                                this,
+                                getString(R.string.msg_battery_mode_saved, title),
+                                android.widget.Toast.LENGTH_SHORT
+                        ).show();
                         finish();
                     }
             );

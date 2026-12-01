@@ -79,6 +79,81 @@ public class SettingsPreferences {
         }
     }
 
+    /**
+     * Battery optimization profiles affecting ONLY background telemetry polling,
+     * send/receive measurement frequency, and log writing. Never throttles proxy
+     * sockets, relay buffers, or internet access speed. Default is BALANCE.
+     */
+    public enum BatteryMode {
+        PERFORMANCE(1, true, true, 1500L, 1500L, 3000L, 0L),
+        BALANCE(2, true, true, 5000L, 5000L, 8000L, 4000L),
+        BATTERY_SAVER(5, false, false, 0L, 0L, 0L, 0L);
+
+        private final int telemetryPublishIntervalSeconds;
+        private final boolean inspectTunPackets;
+        private final boolean logVerboseTraffic;
+        private final long dnsLogDedupeMs;
+        private final long tcpLogDedupeMs;
+        private final long udpLogDedupeMs;
+        private final long trafficLogDedupeMs;
+
+        BatteryMode(int telemetryPublishIntervalSeconds,
+                    boolean inspectTunPackets,
+                    boolean logVerboseTraffic,
+                    long dnsLogDedupeMs,
+                    long tcpLogDedupeMs,
+                    long udpLogDedupeMs,
+                    long trafficLogDedupeMs) {
+            this.telemetryPublishIntervalSeconds = telemetryPublishIntervalSeconds;
+            this.inspectTunPackets = inspectTunPackets;
+            this.logVerboseTraffic = logVerboseTraffic;
+            this.dnsLogDedupeMs = dnsLogDedupeMs;
+            this.tcpLogDedupeMs = tcpLogDedupeMs;
+            this.udpLogDedupeMs = udpLogDedupeMs;
+            this.trafficLogDedupeMs = trafficLogDedupeMs;
+        }
+
+        public int getTelemetryPublishIntervalSeconds() {
+            return telemetryPublishIntervalSeconds;
+        }
+
+        public boolean shouldInspectTunPackets() {
+            return inspectTunPackets;
+        }
+
+        public boolean shouldLogVerboseTraffic() {
+            return logVerboseTraffic;
+        }
+
+        public long getDnsLogDedupeMs() {
+            return dnsLogDedupeMs;
+        }
+
+        public long getTcpLogDedupeMs() {
+            return tcpLogDedupeMs;
+        }
+
+        public long getUdpLogDedupeMs() {
+            return udpLogDedupeMs;
+        }
+
+        public long getTrafficLogDedupeMs() {
+            return trafficLogDedupeMs;
+        }
+
+        public static BatteryMode fromStoredValue(String raw) {
+            if (raw == null) return BALANCE;
+            String normalized = raw.trim().toUpperCase(Locale.ROOT);
+            if ("PERFORMANCE".equals(normalized) || "PERFORM".equals(normalized)) {
+                return PERFORMANCE;
+            }
+            if ("BATTERY_SAVER".equals(normalized) || "SAVER_BATTERY".equals(normalized)) {
+                return BATTERY_SAVER;
+            }
+            return BALANCE;
+        }
+    }
+
     private static final String PREF_NAME = "proxyflow_prefs";
     private static final String KEY_ACTIVE_PROXY_ID = "active_proxy_id";
     private static final String KEY_APP_FILTER_MODE = "app_filter_mode";
@@ -96,6 +171,7 @@ public class SettingsPreferences {
     public static final String SQLITE_KEY_NOTIF_VPN_TIMER_COUNTDOWN = "notif_type_vpn_timer_countdown";
     public static final String SQLITE_KEY_NOTIF_CONNECTION_EVENTS = "notif_type_connection_events";
     public static final String SQLITE_KEY_NOTIF_FIREWALL_ALERTS = "notif_type_firewall_alerts";
+    public static final String SQLITE_KEY_BATTERY_MODE = "battery_saver_mode";
     public static final int VPN_TIMER_ALWAYS = 0;
     public static final int VPN_TIMER_MAX_MINUTES = 1440;
 
@@ -293,6 +369,23 @@ public class SettingsPreferences {
             }
         }
         return count;
+    }
+
+    /**
+     * Reads the active BatteryMode from SQLite. Defaults to BALANCE to balance
+     * telemetry/logging efficiency while keeping internet speed at maximum priority.
+     */
+    public BatteryMode getBatteryMode() {
+        String raw = dbHelper.getSetting(SQLITE_KEY_BATTERY_MODE, BatteryMode.BALANCE.name());
+        return BatteryMode.fromStoredValue(raw);
+    }
+
+    /**
+     * Persists the user-chosen BatteryMode into SQLite.
+     */
+    public void setBatteryMode(BatteryMode mode) {
+        if (mode == null) mode = BatteryMode.BALANCE;
+        dbHelper.putSetting(SQLITE_KEY_BATTERY_MODE, mode.name());
     }
 
     public static void applySavedThemeAndLocale(Context context) {

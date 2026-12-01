@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (Portugués)</string>
     <string name="lang_system">Seguir idioma del sistema</string>
     <string name="setting_auto_stop_title">Detención automática</string>
-    <string name="setting_auto_stop_subtitle">Detener el servicio automáticamente al desconectarse</string>
+    <string name="setting_auto_stop_subtitle">Detener automáticamente cuando se desconecte el proxy</string>
     <string name="settings_group_appearance">Apariencia</string>
     <string name="settings_group_proxy">Proxy</string>
     <string name="setting_theme_label">Tema</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">Cortafuegos</string>
     <string name="setting_firewall_enable_title">Activar cortafuegos</string>
     <string name="setting_firewall_enable_subtitle">Bloquear el acceso a Internet de ciertas aplicaciones</string>
+    <string name="setting_firewall_enable_subtitle_count">Bloquear el acceso a Internet de ciertas aplicaciones (%1$d apps bloqueadas)</string>
+    <string name="firewall_selected_apps_count">%1$d apps seleccionadas para bloquear Internet</string>
+    <string name="msg_firewall_apps_saved">Configuración del cortafuegos guardada</string>
+    <string name="badge_firewall_blocked">Bloqueada</string>
+    <string name="setting_firewall_blocked_apps_title">Lista de bloqueo de Internet</string>
+    <string name="setting_firewall_apps_disabled_sub">Activa el cortafuegos para añadir apps a la lista</string>
+    <string name="setting_firewall_apps_empty_sub">Sin apps • Toca para añadir apps</string>
+    <string name="setting_firewall_apps_count_sub">Bloqueando acceso a Internet a %1$d apps</string>
+    <string name="setting_firewall_apps_paused_sub">%1$d apps en la lista (en pausa)</string>
+    <string name="firewall_apps_summary_header">Bloqueando %1$d / %2$d apps de la lista</string>
+    <string name="empty_firewall_blocked_apps">No hay apps en la lista.\nToca \"Añadir app\" abajo para agregar.</string>
+    <string name="action_add_firewall_app">Añadir app</string>
+    <string name="action_remove_blocked_app">Quitar de la lista</string>
+    <string name="status_firewall_app_blocking">Internet bloqueado</string>
+    <string name="status_firewall_app_paused">En pausa</string>
+    <string name="msg_firewall_apps_added">Se añadieron %1$d apps a la lista</string>
+    <string name="msg_firewall_app_removed">Se quitó %1$s de la lista</string>
     <string name="setting_firewall_rules_title">Reglas del cortafuegos</string>
     <string name="setting_firewall_rules_default_sub">Configurar Regla 1</string>
     <string name="setting_firewall_rules_summary_single">Configurar %1$s</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">No hay reglas configuradas.\nToca "Añadir regla" para crear una.</string>
     <string name="title_pick_blocked_apps">Elegir apps a bloquear</string>
     <string name="action_done">Listo</string>
-    <string name="log_firewall_toggled_on">Cortafuegos activado (%1$d reglas activas)</string>
+    <string name="log_firewall_toggled_on">Cortafuegos activado (%1$d apps bloqueadas)</string>
     <string name="log_firewall_toggled_off">Cortafuegos desactivado</string>
     <string name="log_firewall_blocked_request">Cortafuegos bloqueó a %1$s el acceso a %2$s</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">Se requiere permiso de notificación para mostrar estado VPN, cuenta atrás y alertas.</string>
     <string name="action_grant_permission">Permitir</string>
     <string name="msg_notif_permission_denied">Permiso de notificación denegado</string>
-    <string name="action_test_notification">Enviar notificación de prueba</string>
-    <string name="msg_test_notification_sent">Notificación de prueba enviada</string>
-    <string name="notif_test_title">Notificación de prueba TopProxy</string>
-    <string name="notif_test_body">Las notificaciones y alertas del temporizador VPN funcionan correctamente.</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">Iniciar sesión</string>
@@ -522,4 +535,76 @@
     <string name="msg_proxy_selected">Proxy seleccionado: %1$s</string>
     <string name="msg_empty_proxy_picker">Aún no hay proxies guardados. Agrega un proxy para conectar.</string>
     <string name="cd_select_active_proxy">Seleccionar o cambiar proxy activo</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">Ahorro de batería</string>
+    <string name="setting_battery_mode_title">Elegir modo</string>
+    <string name="setting_battery_desc_title">Descripción del ahorro de batería</string>
+    <string name="setting_battery_desc_subtitle">Solo optimiza registros, medición de envío/recepción y estado; nunca afecta la velocidad de Internet (predeterminado: Balance).</string>
+    <string name="title_battery_mode_dialog">Elegir modo de ahorro de batería</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance (Predeterminado)</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">Medición de velocidad cada 1s y registros completos de DNS y conexión. Máxima velocidad de red.</string>
+    <string name="battery_mode_balance_desc">Medición cada 2s y registros sin duplicados. Consumo equilibrado con velocidad de Internet intacta.</string>
+    <string name="battery_mode_saver_desc">Medición cada 5s y solo registros esenciales para ahorrar batería sin reducir la velocidad de Internet.</string>
+    <string name="battery_mode_perform_summary">Perform • Medición 1s y registros completos</string>
+    <string name="battery_mode_balance_summary">Balance (Predeterminado) • Equilibrado 2s</string>
+    <string name="battery_mode_saver_summary">Saver Battery • Medición 5s y registros mínimos</string>
+    <string name="desc_battery_saver_dialog">El ahorro de batería solo optimiza registros, inspección de paquetes e intervalos de medición de envío/recepción.\n\nLa velocidad de acceso a Internet siempre mantiene máxima prioridad en los 3 modos (predeterminado: Balance):\n\n• Perform: Medición cada 1s y registros detallados.\n• Balance (Predeterminado): Medición cada 2s y registros equilibrados.\n• Saver Battery: Medición cada 5s y solo registros esenciales.</string>
+    <string name="msg_battery_mode_saved">Modo de ahorro de batería: %1$s</string>
+    <string name="log_battery_mode_changed">Modo de ahorro de batería cambiado a %1$s</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">Ajustes avanzados</string>
+    <string name="setting_notif_advanced_subtitle">Abrir directamente los ajustes de notificaciones del sistema para esta app</string>
+    <string name="desc_vpn_timer_dialog">Elige cuánto tiempo esperar antes de desconectar la VPN automáticamente o ingresa una duración personalizada.</string>
+    <string name="action_go_to_advanced_settings">Ir a ajustes avanzados</string>
+    <string name="msg_cannot_open_system_settings">No se pueden abrir los ajustes del sistema en este dispositivo</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">Fijar proxy arriba</string>
+    <string name="desc_unpin_proxy">Desfijar proxy</string>
+    <string name="badge_pinned_proxy">Fijado</string>
+    <string name="filter_pinned">Fijados</string>
+    <string name="msg_proxy_pinned">%1$s fijado al principio de la lista</string>
+    <string name="msg_proxy_unpinned">%1$s desfijado</string>
+
+    <!-- Realtime Database Proxy Backup -->
+    <string name="action_sync_across_devices">Guardar lista de proxies actual en la nube</string>
+    <string name="action_syncing_devices">Guardando en la nube…</string>
+    <string name="label_last_sync_at">Último guardado en la nube: %1$s</string>
+    <string name="label_never_synced">Lista de proxies aún no guardada en la nube</string>
+    <string name="msg_sync_success">Se guardaron %1$d proxies en la lista</string>
+    <string name="msg_sync_failed">Error al guardar la lista de proxies: %1$s</string>
+    <string name="msg_sync_requires_login">Inicia sesión con Google para guardar tu lista de proxies en la nube</string>
+    <string name="log_cloud_sync_done">Se guardaron %1$d proxies en la lista</string>
+    <string name="msg_rtdb_not_found">No se encontró la instancia de Realtime Database en Firebase Console</string>
+    <string name="title_confirm_save_cloud_proxies">Guardar lista de proxies en la nube</string>
+    <string name="msg_confirm_save_cloud_proxies">¿Guardar todos los proxies actuales en la nube? La lista anterior será reemplazada por la lista actual. ¿Deseas guardar?</string>
+    <string name="action_yes">Sí</string>
+    <string name="action_no">No</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">Nube</string>
+    <string name="action_filter">Filtrar</string>
+    <string name="action_filter_active">Filtrar (%1$d)</string>
+    <string name="desc_status_filter_button">Filtrar proxies por estado</string>
+    <string name="title_filter_proxy_status">Filtrar por estado del proxy</string>
+    <string name="desc_filter_proxy_status">Marca uno o más estados para filtrar o pulsa Quitar filtro para ver todos.</string>
+    <string name="filter_status_active">Activo</string>
+    <string name="filter_status_error">Con error</string>
+    <string name="filter_status_unverified">Sin verificar</string>
+    <string name="action_clear_filter">Quitar filtro</string>
+    <string name="action_apply_filter">Aplicar</string>
+    <string name="msg_cloud_proxies_loading">Cargando proxies desde la nube...</string>
+    <string name="msg_cloud_proxies_count">Nube: %1$d proxies</string>
+    <string name="msg_cloud_proxies_empty">Aún no hay proxies guardados en la nube</string>
+    <string name="msg_cloud_proxies_requires_login">Inicia sesión con Google para cargar los proxies de la nube</string>
+    <string name="action_cloud_save_local">Guardar local</string>
+    <string name="action_sign_in">Iniciar sesión</string>
+    <string name="action_refresh">Actualizar</string>
+    <string name="msg_cloud_imported_count">Se guardaron %1$d proxies de la nube localmente</string>
+    <string name="msg_cloud_all_already_local">Todos los proxies de la nube ya están en tu lista local</string>
+    <string name="msg_cloud_proxy_deleted">Proxy eliminado de la lista en la nube</string>
 </resources>

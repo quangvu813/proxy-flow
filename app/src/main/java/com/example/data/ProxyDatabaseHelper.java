@@ -19,7 +19,7 @@ import java.util.List;
 public class ProxyDatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DATABASE_NAME = "proxyflow.db";
-    private static final int DATABASE_VERSION = 5;
+    private static final int DATABASE_VERSION = 6;
 
     private static volatile ProxyDatabaseHelper instance;
 
@@ -41,6 +41,8 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
     private static final String COL_LAST_CHECKED_AT = "last_checked_at";
     private static final String COL_FAIL_COUNT = "fail_count";
     private static final String COL_SORT_ORDER = "sort_order";
+    private static final String COL_PINNED = "pinned";
+    private static final String COL_PINNED_AT = "pinned_at";
 
     private static final String TABLE_LOGS = "logs";
     private static final String COL_LOG_ID = "id";
@@ -97,7 +99,9 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
                 + COL_COUNTRY + " TEXT NOT NULL DEFAULT '', "
                 + COL_LAST_CHECKED_AT + " INTEGER NOT NULL DEFAULT 0, "
                 + COL_FAIL_COUNT + " INTEGER NOT NULL DEFAULT 0, "
-                + COL_SORT_ORDER + " INTEGER NOT NULL DEFAULT 0"
+                + COL_SORT_ORDER + " INTEGER NOT NULL DEFAULT 0, "
+                + COL_PINNED + " INTEGER NOT NULL DEFAULT 0, "
+                + COL_PINNED_AT + " INTEGER NOT NULL DEFAULT 0"
                 + ")";
         db.execSQL(createProxies);
 
@@ -182,6 +186,10 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
         if (oldVersion < 5) {
             addColumnIfMissing(db, TABLE_LOGS, COL_LOG_PACKAGE, "TEXT NOT NULL DEFAULT ''");
             addColumnIfMissing(db, TABLE_LOGS, COL_LOG_TAG, "TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 6) {
+            addColumnIfMissing(db, TABLE_PROXIES, COL_PINNED, "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE_PROXIES, COL_PINNED_AT, "INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -278,6 +286,15 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
         db.update(TABLE_PROXIES, cv, COL_ID + " = ?", new String[]{String.valueOf(proxyId)});
     }
 
+    public synchronized void setProxyPinned(long proxyId, boolean pinned, long pinnedAt) {
+        if (proxyId <= 0) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put(COL_PINNED, pinned ? 1 : 0);
+        cv.put(COL_PINNED_AT, pinned ? Math.max(1L, pinnedAt) : 0L);
+        db.update(TABLE_PROXIES, cv, COL_ID + " = ?", new String[]{String.valueOf(proxyId)});
+    }
+
     public synchronized int deleteProxy(long proxyId) {
         SQLiteDatabase db = getWritableDatabase();
         return db.delete(TABLE_PROXIES, COL_ID + " = ?", new String[]{String.valueOf(proxyId)});
@@ -298,7 +315,7 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
         List<ProxyConfig> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
         try (Cursor cursor = db.query(TABLE_PROXIES, null, null, null, null, null,
-                COL_SORT_ORDER + " ASC, " + COL_ID + " ASC")) {
+                COL_PINNED + " DESC, " + COL_PINNED_AT + " DESC, " + COL_SORT_ORDER + " ASC, " + COL_ID + " ASC")) {
             while (cursor.moveToNext()) {
                 list.add(fromCursor(cursor));
             }
@@ -310,7 +327,7 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
         List<ProxyConfig> list = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
         try (Cursor cursor = db.query(TABLE_PROXIES, null, COL_ENABLED + " = 1", null, null, null,
-                COL_SORT_ORDER + " ASC, " + COL_ID + " ASC")) {
+                COL_PINNED + " DESC, " + COL_PINNED_AT + " DESC, " + COL_SORT_ORDER + " ASC, " + COL_ID + " ASC")) {
             while (cursor.moveToNext()) {
                 list.add(fromCursor(cursor));
             }
@@ -456,6 +473,8 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
         cv.put(COL_LAST_CHECKED_AT, proxy.getLastCheckedAt());
         cv.put(COL_FAIL_COUNT, proxy.getFailCount());
         cv.put(COL_SORT_ORDER, proxy.getSortOrder());
+        cv.put(COL_PINNED, proxy.isPinned() ? 1 : 0);
+        cv.put(COL_PINNED_AT, proxy.isPinned() ? proxy.getPinnedAt() : 0L);
         return cv;
     }
 
@@ -464,6 +483,8 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
         int idxAuth = c.getColumnIndex(COL_AUTH_METHOD);
         int idxDnsMode = c.getColumnIndex(COL_DNS_MODE);
         int idxCustomDns = c.getColumnIndex(COL_CUSTOM_DNS);
+        int idxPinned = c.getColumnIndex(COL_PINNED);
+        int idxPinnedAt = c.getColumnIndex(COL_PINNED_AT);
 
         String username = c.getString(c.getColumnIndexOrThrow(COL_USERNAME));
         ProxyConfig.Protocol protocol = idxProto >= 0
@@ -477,7 +498,7 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
                 : ProxyConfig.DnsMode.PROXY;
         String customDns = idxCustomDns >= 0 ? c.getString(idxCustomDns) : "";
 
-        return new ProxyConfig(
+        ProxyConfig config = new ProxyConfig(
                 c.getLong(c.getColumnIndexOrThrow(COL_ID)),
                 c.getString(c.getColumnIndexOrThrow(COL_NAME)),
                 protocol,
@@ -496,5 +517,10 @@ public class ProxyDatabaseHelper extends SQLiteOpenHelper {
                 c.getInt(c.getColumnIndexOrThrow(COL_FAIL_COUNT)),
                 c.getInt(c.getColumnIndexOrThrow(COL_SORT_ORDER))
         );
+        boolean pinned = idxPinned >= 0 && c.getInt(idxPinned) == 1;
+        long pinnedAt = idxPinnedAt >= 0 ? c.getLong(idxPinnedAt) : 0L;
+        config.setPinned(pinned);
+        config.setPinnedAt(pinned ? pinnedAt : 0L);
+        return config;
     }
 }

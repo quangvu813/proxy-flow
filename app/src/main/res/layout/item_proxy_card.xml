@@ -82,6 +82,18 @@
                     android:textColor="@color/md_theme_onSurfaceVariant"
                     android:textSize="13sp" />
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btn_proxy_pin"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/desc_pin_proxy"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_pin_outline"
+                app:tint="@color/md_theme_onSurfaceVariant" />
         </LinearLayout>
 
         <!-- Meta Badges Row -->
@@ -103,6 +115,21 @@
                 android:textColor="@color/status_idle"
                 android:textSize="11sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_pinned_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_pill"
+                android:backgroundTint="@color/md_theme_primaryContainer"
+                android:paddingHorizontal="9dp"
+                android:paddingVertical="4dp"
+                android:text="@string/badge_pinned_proxy"
+                android:textColor="@color/md_theme_onPrimaryContainer"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tv_auth_badge"

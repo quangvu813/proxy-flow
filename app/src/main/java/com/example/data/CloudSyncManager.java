@@ -15,57 +15,65 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
-import com.example.BuildConfig;
 import com.example.R;
 import com.example.auth.GoogleAuthManager;
 import com.example.model.ProxyConfig;
 import com.example.model.ProxyLogEntry;
 import com.google.android.gms.security.ProviderInstaller;
-import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.firestore.DocumentReference;
-import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.auth.GetTokenResult;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseException;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ServerValue;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
-import com.google.firebase.firestore.FirebaseFirestoreException;
-import com.google.firebase.firestore.Query;
-import com.google.firebase.firestore.QuerySnapshot;
-import com.google.firebase.firestore.Source;
 
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 
 /**
- * Coordinates cross-device cloud sync of proxies, app settings, and user telemetry
- * against the provisioned named Firestore database. Uses the Firestore SDK first and
- * automatically falls back to HTTPS REST v1 when gRPC/HTTP2 is unavailable.
+ * Coordinates saving the user's current proxy list into Firebase Realtime Database
+ * under /users/{uid} (userId, proxyCount, updatedAt, proxies/{proxyKey}).
+ * Also provides the shared FirebaseFirestore initializer used by Admin RBAC and AdsConfigManager.
  */
 public final class CloudSyncManager {
 
     private static final String TAG = "CloudSyncManager";
     private static final String KEY_LAST_SYNC_PREFIX = "last_cloud_sync_at_";
-    private static final long TASK_TIMEOUT_SECONDS = 10L;
-    private static final int MAX_TRANSIENT_ATTEMPTS = 1;
+    private static final long TASK_TIMEOUT_SECONDS = 12L;
+    private static final int REST_TIMEOUT_MS = 12_000;
     private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final ExecutorService PRESENCE_EXECUTOR = Executors.newSingleThreadExecutor();
     private static volatile Handler mainHandler;
     private static volatile String lastFirestoreInitError = "";
+    private static volatile String lastRealtimeInitError = "";
+    @Nullable
+    private static volatile List<ProxyConfig> seededCloudProxiesForTesting = null;
 
     private static void postToMain(@NonNull Runnable runnable) {
         if (mainHandler == null) {
@@ -110,6 +118,38 @@ public final class CloudSyncManager {
         void onError(@NonNull String message);
     }
 
+    public interface FetchCloudProxiesCallback {
+        void onLoaded(@NonNull List<ProxyConfig> proxies);
+
+        void onError(@NonNull String message);
+    }
+
+    public interface DeleteCloudProxyCallback {
+        void onDeleted();
+
+        void onError(@NonNull String message);
+    }
+
+    @VisibleForTesting
+    public static void seedCloudProxiesForTesting(@Nullable List<ProxyConfig> proxies) {
+        if (proxies == null) {
+            seededCloudProxiesForTesting = null;
+            return;
+        }
+        List<ProxyConfig> copy = new ArrayList<>(proxies.size());
+        for (ProxyConfig p : proxies) {
+            if (p != null) {
+                copy.add(p.copy());
+            }
+        }
+        seededCloudProxiesForTesting = copy;
+    }
+
+    @VisibleForTesting
+    public static void clearCloudProxiesSeedForTesting() {
+        seededCloudProxiesForTesting = null;
+    }
+
     private CloudSyncManager() {
     }
 
@@ -143,6 +183,67 @@ public final class CloudSyncManager {
         return lastFirestoreInitError;
     }
 
+    @Nullable
+    public static FirebaseDatabase getRealtimeDatabase(@NonNull Context context) {
+        try {
+            Context appCtx = context.getApplicationContext() != null
+                    ? context.getApplicationContext()
+                    : context;
+            FirebaseApp app = GoogleAuthManager.ensureFirebaseApp(appCtx);
+            if (app == null) {
+                lastRealtimeInitError = "FirebaseApp not initialized";
+                return null;
+            }
+            String databaseUrl = resolveRealtimeDatabaseUrl(appCtx, app);
+            if (TextUtils.isEmpty(databaseUrl)) {
+                lastRealtimeInitError = "Missing Realtime Database URL";
+                return null;
+            }
+            lastRealtimeInitError = "";
+            return FirebaseDatabase.getInstance(app, databaseUrl);
+        } catch (Throwable e) {
+            lastRealtimeInitError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            Log.w(TAG, "FirebaseDatabase unavailable: " + lastRealtimeInitError, e);
+            return null;
+        }
+    }
+
+    @NonNull
+    public static String getLastRealtimeInitError() {
+        return lastRealtimeInitError;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static String resolveRealtimeDatabaseUrl(@NonNull Context context, @Nullable FirebaseApp app) {
+        if (app != null && app.getOptions() != null) {
+            String optionUrl = app.getOptions().getDatabaseUrl();
+            if (!TextUtils.isEmpty(optionUrl)) {
+                return trimTrailingSlash(optionUrl.trim());
+            }
+        }
+        try {
+            String configured = context.getString(R.string.realtime_database_url);
+            if (!TextUtils.isEmpty(configured)) {
+                return trimTrailingSlash(configured.trim());
+            }
+        } catch (Exception ignored) {
+        }
+        if (app != null && app.getOptions() != null && !TextUtils.isEmpty(app.getOptions().getProjectId())) {
+            return "https://" + app.getOptions().getProjectId().trim() + "-default-rtdb.firebaseio.com";
+        }
+        return "";
+    }
+
+    @NonNull
+    private static String trimTrailingSlash(@NonNull String url) {
+        int end = url.length();
+        while (end > 0 && url.charAt(end - 1) == '/') {
+            end--;
+        }
+        return url.substring(0, end);
+    }
+
     public static long getLastSyncTimestampMs(@NonNull Context context, @Nullable String uid) {
         if (TextUtils.isEmpty(uid)) {
             return 0L;
@@ -157,118 +258,17 @@ public final class CloudSyncManager {
     }
 
     /**
-     * Silently updates /users/{uid} summary metadata when a user signs in or opens the app.
+     * Backward-compatible alias that saves the current local proxy list to Firebase Realtime Database.
      */
-    public static void recordUserPresenceAsync(@NonNull Context context) {
-        Context appCtx = context.getApplicationContext() != null
-                ? context.getApplicationContext()
-                : context;
-        FirebaseUser user = GoogleAuthManager.getCurrentUser(appCtx);
-        if (user == null || TextUtils.isEmpty(user.getUid())) {
-            return;
-        }
-        if (!hasActiveNetworkConnection(appCtx)) {
-            return;
-        }
-        PRESENCE_EXECUTOR.execute(() -> {
-            String uid = user.getUid();
-            String userDocPath = "users/" + uid;
-            FirebaseFirestore db = getFirestore(appCtx);
-            if (db != null) {
-                try {
-                    prepareFirestoreSession(appCtx, user, db);
-                    DocumentReference userRef = db.collection("users").document(uid);
-                    DocumentSnapshot existingDoc = awaitTask(userRef.get(Source.SERVER), TASK_TIMEOUT_SECONDS);
-                    List<ProxyConfig> localProxies = ProxyDatabaseHelper.getInstance(appCtx).getAllProxies();
-                    SettingsPreferences prefs = new SettingsPreferences(appCtx);
-
-                    int existingSyncCount = 0;
-                    if (existingDoc.exists()) {
-                        Object rawCount = existingDoc.get("syncCount");
-                        if (rawCount instanceof Number) {
-                            existingSyncCount = Math.max(0, ((Number) rawCount).intValue());
-                        }
-                    }
-
-                    Map<String, Object> summary = buildUserSummaryMap(
-                            appCtx,
-                            user,
-                            localProxies,
-                            prefs,
-                            existingSyncCount,
-                            !existingDoc.exists()
-                    );
-
-                    if (existingDoc.exists()) {
-                        awaitTask(userRef.update(summary), TASK_TIMEOUT_SECONDS);
-                    } else {
-                        awaitTask(userRef.set(summary), TASK_TIMEOUT_SECONDS);
-                    }
-                    return;
-                } catch (Exception e) {
-                    if (!FirestoreErrorHelper.isTransientRetryable(e)) {
-                        FirestoreErrorHelper.handleFirestoreError(
-                                e,
-                                FirestoreErrorHelper.OperationType.WRITE,
-                                userDocPath
-                        );
-                        return;
-                    }
-                    Log.w(TAG, "Presence SDK failed transiently, falling back to REST", e);
-                }
-            }
-            try {
-                recordUserPresenceViaRest(appCtx, user);
-            } catch (Exception restErr) {
-                FirestoreErrorHelper.handleFirestoreError(
-                        restErr,
-                        FirestoreErrorHelper.OperationType.WRITE,
-                        userDocPath
-                );
-            }
-        });
-    }
-
-    private static void recordUserPresenceViaRest(
-            @NonNull Context appCtx,
-            @NonNull FirebaseUser user) throws Exception {
-        String uid = user.getUid();
-        String userDocPath = "users/" + uid;
-        FirestoreRestClient.RestDocument existingDoc = FirestoreRestClient.getDocument(appCtx, user, userDocPath);
-        List<ProxyConfig> localProxies = ProxyDatabaseHelper.getInstance(appCtx).getAllProxies();
-        SettingsPreferences prefs = new SettingsPreferences(appCtx);
-
-        int existingSyncCount = existingDoc.exists() ? existingDoc.getInt("syncCount") : 0;
-        boolean isCreate = !existingDoc.exists();
-        Map<String, Object> summary = buildUserSummaryMap(
-                appCtx,
-                user,
-                localProxies,
-                prefs,
-                existingSyncCount,
-                isCreate
-        );
-        List<String> tsFields = isCreate
-                ? Arrays.asList("createdAt", "updatedAt", "lastSyncAt")
-                : Arrays.asList("updatedAt", "lastSyncAt");
-        FirestoreRestClient.commitDocument(
-                appCtx,
-                user,
-                userDocPath,
-                isCreate ? Boolean.FALSE : Boolean.TRUE,
-                summary,
-                tsFields
-        );
+    public static void syncAcrossDevices(@NonNull Context context, @NonNull SyncCallback callback) {
+        saveCurrentProxiesToCloud(context, callback);
     }
 
     /**
-     * Performs full bidirectional sync between local SQLite/Settings and Firestore:
-     * 1. Uploads missing/updated local proxies to users/{uid}/proxies
-     * 2. Downloads proxies from other devices into local SQLite
-     * 3. Syncs app preferences in users/{uid}/sync_state/preferences
-     * 4. Updates users/{uid} summary and writes an immutable sync_events telemetry record
+     * Saves the user's current local proxy list directly into Firebase Realtime Database
+     * under /users/{uid} (never Firestore).
      */
-    public static void syncAcrossDevices(@NonNull Context context, @NonNull SyncCallback callback) {
+    public static void saveCurrentProxiesToCloud(@NonNull Context context, @NonNull SyncCallback callback) {
         Context appCtx = context.getApplicationContext() != null
                 ? context.getApplicationContext()
                 : context;
@@ -284,373 +284,602 @@ public final class CloudSyncManager {
         }
 
         SYNC_EXECUTOR.execute(() -> {
-            String uid = user.getUid();
-            String currentPath = "users/" + uid;
-            FirestoreErrorHelper.OperationType currentOp = FirestoreErrorHelper.OperationType.WRITE;
+            String uid = user.getUid().trim();
+            ProxyDatabaseHelper dbHelper = ProxyDatabaseHelper.getInstance(appCtx);
+            List<ProxyConfig> localProxies = dbHelper.getAllProxies();
 
-            FirebaseFirestore db = getFirestore(appCtx);
-            if (db != null) {
-                try {
-                    prepareFirestoreSession(appCtx, user, db);
-
-                    ProxyDatabaseHelper dbHelper = ProxyDatabaseHelper.getInstance(appCtx);
-                    SettingsPreferences prefs = new SettingsPreferences(appCtx);
-                    List<ProxyConfig> localProxies = dbHelper.getAllProxies();
-
-                    // 1. Fetch existing cloud proxies
-                    currentPath = "users/" + uid + "/proxies";
-                    currentOp = FirestoreErrorHelper.OperationType.LIST;
-                    final Query proxiesQuery = db.collection("users").document(uid).collection("proxies");
-                    QuerySnapshot cloudSnapshot = executeReadWithRetry(db, proxiesQuery::get);
-
-                    Map<String, DocumentSnapshot> cloudByKey = new HashMap<>();
-                    for (DocumentSnapshot doc : cloudSnapshot.getDocuments()) {
-                        cloudByKey.put(doc.getId(), doc);
-                    }
-
-                    // 2. Upload local proxies to cloud (create or update)
-                    Set<String> localKeys = new HashSet<>();
-                    int uploadedCount = 0;
-                    currentOp = FirestoreErrorHelper.OperationType.WRITE;
-
-                    for (int i = 0; i < localProxies.size(); i++) {
-                        ProxyConfig local = localProxies.get(i);
-                        if (local.getHost().isEmpty() || local.getPort() < 1 || local.getPort() > 65535) {
-                            continue;
-                        }
-                        String key = buildProxyDocKey(local);
-                        localKeys.add(key);
-                        currentPath = "users/" + uid + "/proxies/" + key;
-                        final DocumentReference docRef = db.collection("users")
-                                .document(uid)
-                                .collection("proxies")
-                                .document(key);
-
-                        final boolean existsOnCloud = cloudByKey.containsKey(key);
-                        final Map<String, Object> payload = buildCloudProxyMap(local, !existsOnCloud);
-                        executeWithRetry(db, () -> existsOnCloud ? docRef.update(payload) : docRef.set(payload));
-                        uploadedCount++;
-                    }
-
-                    // 3. Download cloud proxies missing on this device
-                    int downloadedCount = 0;
-                    for (DocumentSnapshot cloudDoc : cloudSnapshot.getDocuments()) {
-                        if (localKeys.contains(cloudDoc.getId())) {
-                            continue;
-                        }
-                        ProxyConfig fromCloud = parseCloudProxy(cloudDoc);
-                        if (fromCloud != null) {
-                            dbHelper.insertProxy(fromCloud);
-                            downloadedCount++;
-                        }
-                    }
-
-                    // 4. Sync app preferences
-                    currentPath = "users/" + uid + "/sync_state/preferences";
-                    final DocumentReference prefsRef = db.collection("users")
-                            .document(uid)
-                            .collection("sync_state")
-                            .document("preferences");
-                    currentOp = FirestoreErrorHelper.OperationType.GET;
-                    DocumentSnapshot cloudPrefsDoc = executeDocReadWithRetry(db, prefsRef);
-
-                    if (cloudPrefsDoc.exists() && localProxies.isEmpty()) {
-                        applyCloudPreferences(prefs, cloudPrefsDoc);
-                    }
-
-                    currentOp = FirestoreErrorHelper.OperationType.WRITE;
-                    final boolean prefsExist = cloudPrefsDoc.exists();
-                    final Map<String, Object> prefsMap = buildSyncPreferencesMap(prefs, !prefsExist);
-                    executeWithRetry(db, () -> prefsExist ? prefsRef.update(prefsMap) : prefsRef.set(prefsMap));
-
-                    // 5. Refresh local proxy repository if any cloud proxies were downloaded
-                    List<ProxyConfig> mergedProxies = dbHelper.getAllProxies();
-                    if (downloadedCount > 0) {
-                        ProxyRepository.getInstance(appCtx).reloadAll();
-                        ProxyRepository.getInstance(appCtx).addLog(
-                                ProxyLogEntry.Level.SUCCESS,
-                                ProxyLogFormatter.getString(appCtx, R.string.log_cloud_sync_done, uploadedCount, downloadedCount)
-                        );
-                    }
-
-                    // 6. Update /users/{uid} summary
-                    currentPath = "users/" + uid;
-                    currentOp = FirestoreErrorHelper.OperationType.GET;
-                    final DocumentReference userRef = db.collection("users").document(uid);
-                    DocumentSnapshot userDoc = executeDocReadWithRetry(db, userRef);
-
-                    int nextSyncCount = 1;
-                    if (userDoc.exists()) {
-                        Object rawCount = userDoc.get("syncCount");
-                        if (rawCount instanceof Number) {
-                            nextSyncCount = Math.min(1_000_000, Math.max(0, ((Number) rawCount).intValue()) + 1);
-                        }
-                    }
-
-                    currentOp = FirestoreErrorHelper.OperationType.WRITE;
-                    final boolean userExists = userDoc.exists();
-                    final Map<String, Object> summaryMap = buildUserSummaryMap(
-                            appCtx,
-                            user,
-                            mergedProxies,
-                            prefs,
-                            nextSyncCount,
-                            !userExists
-                    );
-                    executeWithRetry(db, () -> userExists ? userRef.update(summaryMap) : userRef.set(summaryMap));
-
-                    // 7. Write immutable sync event for Admin statistics (non-fatal if custom rules omit sync_events)
-                    String eventId = buildSyncEventId(uid);
-                    currentPath = "sync_events/" + eventId;
-                    currentOp = FirestoreErrorHelper.OperationType.CREATE;
-                    final Map<String, Object> eventMap = buildSyncEventMap(
-                            user,
-                            uploadedCount,
-                            downloadedCount,
-                            mergedProxies.size()
-                    );
-                    try {
-                        final DocumentReference eventRef = db.collection("sync_events").document(eventId);
-                        executeWithRetry(db, () -> eventRef.set(eventMap));
-                    } catch (Exception telemetryEx) {
-                        Throwable root = FirestoreErrorHelper.unwrapRootCause(telemetryEx);
-                        if (root instanceof FirebaseFirestoreException
-                                && ((FirebaseFirestoreException) root).getCode() == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                            FirestoreErrorHelper.handleFirestoreError(telemetryEx, currentOp, currentPath);
-                        } else {
-                            throw telemetryEx;
-                        }
-                    }
-
-                    long syncedAtMs = System.currentTimeMillis();
-                    dbHelper.putSetting(KEY_LAST_SYNC_PREFIX + uid, String.valueOf(syncedAtMs));
-
-                    SyncResult result = new SyncResult(
-                            uploadedCount,
-                            downloadedCount,
-                            mergedProxies.size(),
-                            syncedAtMs
-                    );
-                    postToMain(() -> callback.onSuccess(result));
-                    return;
-                } catch (Exception e) {
-                    if (!FirestoreErrorHelper.isTransientRetryable(e)) {
-                        FirestoreErrorHelper.handleFirestoreError(e, currentOp, currentPath);
-                        String friendly = FirestoreErrorHelper.getFriendlyErrorMessage(appCtx, e);
-                        postToMain(() -> callback.onError(friendly));
-                        return;
-                    }
-                    Log.w(TAG, "Firestore SDK transient failure on " + currentPath + ", switching to HTTPS REST fallback", e);
-                }
-            } else {
-                Log.w(TAG, "Firestore SDK null (" + lastFirestoreInitError + "), using HTTPS REST fallback");
-            }
-
-            syncAcrossDevicesViaRest(appCtx, user, callback);
-        });
-    }
-
-    private static void syncAcrossDevicesViaRest(
-            @NonNull Context appCtx,
-            @NonNull FirebaseUser user,
-            @NonNull SyncCallback callback) {
-        String uid = user.getUid();
-        String currentPath = "users/" + uid;
-        FirestoreErrorHelper.OperationType currentOp = FirestoreErrorHelper.OperationType.WRITE;
-
-        try {
             try {
                 ProviderInstaller.installIfNeeded(appCtx);
             } catch (Throwable ignored) {
             }
 
-            ProxyDatabaseHelper dbHelper = ProxyDatabaseHelper.getInstance(appCtx);
-            SettingsPreferences prefs = new SettingsPreferences(appCtx);
-            List<ProxyConfig> localProxies = dbHelper.getAllProxies();
-
-            // 1. Fetch existing cloud proxies via REST
-            currentPath = "users/" + uid + "/proxies";
-            currentOp = FirestoreErrorHelper.OperationType.LIST;
-            List<FirestoreRestClient.RestDocument> cloudDocs =
-                    FirestoreRestClient.listDocuments(appCtx, user, currentPath);
-
-            Map<String, FirestoreRestClient.RestDocument> cloudByKey = new HashMap<>();
-            for (FirestoreRestClient.RestDocument doc : cloudDocs) {
-                cloudByKey.put(doc.getId(), doc);
-            }
-
-            // 2. Upload local proxies to cloud via REST (create or update)
-            Set<String> localKeys = new HashSet<>();
-            int uploadedCount = 0;
-            currentOp = FirestoreErrorHelper.OperationType.WRITE;
-
-            for (int i = 0; i < localProxies.size(); i++) {
-                ProxyConfig local = localProxies.get(i);
-                if (local.getHost().isEmpty() || local.getPort() < 1 || local.getPort() > 65535) {
-                    continue;
-                }
-                String key = buildProxyDocKey(local);
-                localKeys.add(key);
-                currentPath = "users/" + uid + "/proxies/" + key;
-
-                boolean existsOnCloud = cloudByKey.containsKey(key);
-                Map<String, Object> payload = buildCloudProxyMap(local, !existsOnCloud);
-                List<String> tsFields = existsOnCloud
-                        ? Collections.singletonList("updatedAt")
-                        : Arrays.asList("createdAt", "updatedAt");
-                FirestoreRestClient.commitDocument(
-                        appCtx,
-                        user,
-                        currentPath,
-                        existsOnCloud ? Boolean.TRUE : Boolean.FALSE,
-                        payload,
-                        tsFields
-                );
-                uploadedCount++;
-            }
-
-            // 3. Download cloud proxies missing on this device
-            int downloadedCount = 0;
-            for (FirestoreRestClient.RestDocument cloudDoc : cloudDocs) {
-                if (localKeys.contains(cloudDoc.getId())) {
-                    continue;
-                }
-                ProxyConfig fromCloud = parseCloudProxyFromRest(cloudDoc);
-                if (fromCloud != null) {
-                    dbHelper.insertProxy(fromCloud);
-                    downloadedCount++;
-                }
-            }
-
-            // 4. Sync app preferences via REST
-            currentPath = "users/" + uid + "/sync_state/preferences";
-            currentOp = FirestoreErrorHelper.OperationType.GET;
-            FirestoreRestClient.RestDocument cloudPrefsDoc =
-                    FirestoreRestClient.getDocument(appCtx, user, currentPath);
-
-            if (cloudPrefsDoc.exists() && localProxies.isEmpty()) {
-                applyCloudPreferencesFromRest(prefs, cloudPrefsDoc);
-            }
-
-            currentOp = FirestoreErrorHelper.OperationType.WRITE;
-            boolean prefsExist = cloudPrefsDoc.exists();
-            Map<String, Object> prefsMap = buildSyncPreferencesMap(prefs, !prefsExist);
-            List<String> prefsTs = prefsExist
-                    ? Collections.singletonList("updatedAt")
-                    : Arrays.asList("createdAt", "updatedAt");
-            FirestoreRestClient.commitDocument(
-                    appCtx,
-                    user,
-                    currentPath,
-                    prefsExist ? Boolean.TRUE : Boolean.FALSE,
-                    prefsMap,
-                    prefsTs
-            );
-
-            // 5. Refresh local proxy repository if any cloud proxies were downloaded
-            List<ProxyConfig> mergedProxies = dbHelper.getAllProxies();
-            if (downloadedCount > 0) {
-                ProxyRepository.getInstance(appCtx).reloadAll();
-                ProxyRepository.getInstance(appCtx).addLog(
-                        ProxyLogEntry.Level.SUCCESS,
-                        ProxyLogFormatter.getString(appCtx, R.string.log_cloud_sync_done, uploadedCount, downloadedCount)
-                );
-            }
-
-            // 6. Update /users/{uid} summary via REST
-            currentPath = "users/" + uid;
-            currentOp = FirestoreErrorHelper.OperationType.GET;
-            FirestoreRestClient.RestDocument userDoc =
-                    FirestoreRestClient.getDocument(appCtx, user, currentPath);
-
-            int nextSyncCount = 1;
-            if (userDoc.exists()) {
-                nextSyncCount = Math.min(1_000_000, Math.max(0, userDoc.getInt("syncCount")) + 1);
-            }
-
-            currentOp = FirestoreErrorHelper.OperationType.WRITE;
-            boolean userExists = userDoc.exists();
-            Map<String, Object> summaryMap = buildUserSummaryMap(
-                    appCtx,
-                    user,
-                    mergedProxies,
-                    prefs,
-                    nextSyncCount,
-                    !userExists
-            );
-            List<String> userTs = userExists
-                    ? Arrays.asList("updatedAt", "lastSyncAt")
-                    : Arrays.asList("createdAt", "updatedAt", "lastSyncAt");
-            FirestoreRestClient.commitDocument(
-                    appCtx,
-                    user,
-                    currentPath,
-                    userExists ? Boolean.TRUE : Boolean.FALSE,
-                    summaryMap,
-                    userTs
-            );
-
-            // 7. Write immutable sync event for Admin statistics (non-fatal if rules omit sync_events)
-            String eventId = buildSyncEventId(uid);
-            currentPath = "sync_events/" + eventId;
-            currentOp = FirestoreErrorHelper.OperationType.CREATE;
-            Map<String, Object> eventMap = buildSyncEventMap(
-                    user,
-                    uploadedCount,
-                    downloadedCount,
-                    mergedProxies.size()
-            );
             try {
-                FirestoreRestClient.commitDocument(
-                        appCtx,
-                        user,
-                        currentPath,
-                        Boolean.FALSE,
-                        eventMap,
-                        Collections.singletonList("createdAt")
-                );
-            } catch (Exception telemetryEx) {
-                Throwable root = FirestoreErrorHelper.unwrapRootCause(telemetryEx);
-                if (root instanceof FirebaseFirestoreException
-                        && ((FirebaseFirestoreException) root).getCode() == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                    FirestoreErrorHelper.handleFirestoreError(telemetryEx, currentOp, currentPath);
-                } else {
-                    throw telemetryEx;
-                }
+                Tasks.await(user.getIdToken(false), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
             }
 
-            long syncedAtMs = System.currentTimeMillis();
-            dbHelper.putSetting(KEY_LAST_SYNC_PREFIX + uid, String.valueOf(syncedAtMs));
+            FirebaseDatabase rtdb = getRealtimeDatabase(appCtx);
+            if (rtdb != null) {
+                try {
+                    try {
+                        rtdb.goOnline();
+                    } catch (Throwable ignored) {
+                    }
+                    DatabaseReference userRef = rtdb.getReference("users").child(uid);
+                    Map<String, Object> sdkPayload = buildRealtimeUserPayload(uid, localProxies, false);
+                    int savedCount = extractProxyCount(sdkPayload);
+                    Tasks.await(userRef.setValue(sdkPayload), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
-            SyncResult result = new SyncResult(
-                    uploadedCount,
-                    downloadedCount,
-                    mergedProxies.size(),
-                    syncedAtMs
-            );
-            postToMain(() -> callback.onSuccess(result));
-        } catch (Exception e) {
-            FirestoreErrorHelper.handleFirestoreError(e, currentOp, currentPath);
-            String friendly = FirestoreErrorHelper.getFriendlyErrorMessage(appCtx, e);
+                    recordSaveSuccess(appCtx, dbHelper, uid, savedCount, localProxies.size(), callback);
+                    return;
+                } catch (Exception sdkError) {
+                    if (isPermissionDeniedError(sdkError)) {
+                        Log.w(TAG, "Realtime Database permission denied for /users/" + uid, sdkError);
+                        postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_permission_denied)));
+                        return;
+                    }
+                    Log.w(TAG, "Realtime Database SDK write failed, trying HTTPS REST fallback", sdkError);
+                }
+            } else {
+                Log.w(TAG, "Realtime Database SDK null (" + lastRealtimeInitError + "), using HTTPS REST fallback");
+            }
+
+            saveViaRealtimeDatabaseRest(appCtx, user, uid, dbHelper, localProxies, callback);
+        });
+    }
+
+    private static void saveViaRealtimeDatabaseRest(
+            @NonNull Context appCtx,
+            @NonNull FirebaseUser user,
+            @NonNull String uid,
+            @NonNull ProxyDatabaseHelper dbHelper,
+            @NonNull List<ProxyConfig> localProxies,
+            @NonNull SyncCallback callback) {
+        try {
+            FirebaseApp app = GoogleAuthManager.ensureFirebaseApp(appCtx);
+            String dbUrl = resolveRealtimeDatabaseUrl(appCtx, app);
+            if (TextUtils.isEmpty(dbUrl)) {
+                postToMain(() -> callback.onError(appCtx.getString(R.string.msg_rtdb_not_found)));
+                return;
+            }
+
+            GetTokenResult tokenResult = Tasks.await(user.getIdToken(false), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            String idToken = tokenResult != null ? tokenResult.getToken() : null;
+            if (TextUtils.isEmpty(idToken)) {
+                postToMain(() -> callback.onError(appCtx.getString(R.string.msg_sync_requires_login)));
+                return;
+            }
+
+            Map<String, Object> restPayload = buildRealtimeUserPayload(uid, localProxies, true);
+            int savedCount = extractProxyCount(restPayload);
+            putRealtimeNodeViaRest(dbUrl, uid, idToken, restPayload);
+
+            recordSaveSuccess(appCtx, dbHelper, uid, savedCount, localProxies.size(), callback);
+        } catch (RealtimeRestException restEx) {
+            Log.w(TAG, "Realtime Database REST write failed (HTTP " + restEx.statusCode + ")", restEx);
+            String friendly;
+            if (restEx.statusCode == 401 || restEx.statusCode == 403) {
+                friendly = appCtx.getString(R.string.msg_firestore_permission_denied);
+            } else if (restEx.statusCode == 404) {
+                friendly = appCtx.getString(R.string.msg_rtdb_not_found);
+            } else {
+                friendly = appCtx.getString(R.string.msg_firestore_unavailable) + ": HTTP " + restEx.statusCode;
+            }
             postToMain(() -> callback.onError(friendly));
+        } catch (TimeoutException timeoutEx) {
+            Log.w(TAG, "Realtime Database write timed out", timeoutEx);
+            postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_timeout)));
+        } catch (Exception e) {
+            Log.w(TAG, "Realtime Database write failed", e);
+            String msg = e.getMessage() != null && !e.getMessage().isEmpty()
+                    ? appCtx.getString(R.string.msg_firestore_unavailable) + ": " + e.getMessage()
+                    : appCtx.getString(R.string.msg_firestore_unavailable);
+            postToMain(() -> callback.onError(msg));
         }
     }
 
-    private static void prepareFirestoreSession(
+    private static void recordSaveSuccess(
+            @NonNull Context appCtx,
+            @NonNull ProxyDatabaseHelper dbHelper,
+            @NonNull String uid,
+            int savedCount,
+            int totalLocalCount,
+            @NonNull SyncCallback callback) {
+        long syncedAtMs = System.currentTimeMillis();
+        dbHelper.putSetting(KEY_LAST_SYNC_PREFIX + uid, String.valueOf(syncedAtMs));
+        ProxyRepository.getInstance(appCtx).addLog(
+                ProxyLogEntry.Level.SUCCESS,
+                ProxyLogFormatter.getString(appCtx, R.string.log_cloud_sync_done, savedCount)
+        );
+        SyncResult result = new SyncResult(savedCount, 0, totalLocalCount, syncedAtMs);
+        postToMain(() -> callback.onSuccess(result));
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static String buildRealtimeRestEndpoint(@NonNull String databaseUrl, @NonNull String uid, @NonNull String idToken)
+            throws Exception {
+        String base = trimTrailingSlash(databaseUrl.trim());
+        String encodedUid = URLEncoder.encode(uid, "UTF-8").replace("+", "%20");
+        String encodedAuth = URLEncoder.encode(idToken, "UTF-8");
+        return base + "/users/" + encodedUid + ".json?auth=" + encodedAuth;
+    }
+
+    private static void putRealtimeNodeViaRest(
+            @NonNull String databaseUrl,
+            @NonNull String uid,
+            @NonNull String idToken,
+            @NonNull Map<String, Object> payload) throws Exception {
+        String endpoint = buildRealtimeRestEndpoint(databaseUrl, uid, idToken);
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setConnectTimeout(REST_TIMEOUT_MS);
+        conn.setReadTimeout(REST_TIMEOUT_MS);
+        conn.setRequestMethod("PUT");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        conn.setRequestProperty("Accept", "application/json");
+
+        byte[] bodyBytes = new JSONObject(payload).toString().getBytes(StandardCharsets.UTF_8);
+        conn.setFixedLengthStreamingMode(bodyBytes.length);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(bodyBytes);
+        }
+
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            String detail = readErrorBody(conn);
+            conn.disconnect();
+            throw new RealtimeRestException(code, detail);
+        }
+        conn.disconnect();
+    }
+
+    /**
+     * Loads the signed-in user's saved proxies from Firebase Realtime Database (/users/{uid}/proxies)
+     * with automatic HTTPS REST fallback.
+     */
+    public static void fetchCloudProxies(@NonNull Context context, @NonNull FetchCloudProxiesCallback callback) {
+        List<ProxyConfig> seeded = seededCloudProxiesForTesting;
+        if (seeded != null) {
+            List<ProxyConfig> copy = new ArrayList<>(seeded.size());
+            for (ProxyConfig p : seeded) {
+                copy.add(p.copy());
+            }
+            sortCloudProxies(copy);
+            postToMain(() -> callback.onLoaded(copy));
+            return;
+        }
+
+        Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        FirebaseUser user = GoogleAuthManager.getCurrentUser(appCtx);
+        if (user == null || TextUtils.isEmpty(user.getUid())) {
+            postToMain(() -> callback.onError(appCtx.getString(R.string.msg_cloud_proxies_requires_login)));
+            return;
+        }
+        if (!hasActiveNetworkConnection(appCtx)) {
+            postToMain(() -> callback.onError(appCtx.getString(R.string.msg_sync_no_network)));
+            return;
+        }
+
+        SYNC_EXECUTOR.execute(() -> {
+            String uid = user.getUid().trim();
+            try {
+                ProviderInstaller.installIfNeeded(appCtx);
+            } catch (Throwable ignored) {
+            }
+            try {
+                Tasks.await(user.getIdToken(false), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
+            }
+
+            FirebaseDatabase rtdb = getRealtimeDatabase(appCtx);
+            if (rtdb != null) {
+                try {
+                    try {
+                        rtdb.goOnline();
+                    } catch (Throwable ignored) {
+                    }
+                    DataSnapshot snapshot = Tasks.await(
+                            rtdb.getReference("users").child(uid).child("proxies").get(),
+                            TASK_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    );
+                    List<ProxyConfig> parsed = parseRealtimeProxiesSnapshot(snapshot);
+                    sortCloudProxies(parsed);
+                    postToMain(() -> callback.onLoaded(parsed));
+                    return;
+                } catch (Exception sdkError) {
+                    if (isPermissionDeniedError(sdkError)) {
+                        postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_permission_denied)));
+                        return;
+                    }
+                    Log.w(TAG, "Realtime Database SDK read failed, trying HTTPS REST fallback", sdkError);
+                }
+            }
+
+            fetchCloudProxiesViaRest(appCtx, user, uid, callback);
+        });
+    }
+
+    private static void fetchCloudProxiesViaRest(
             @NonNull Context appCtx,
             @NonNull FirebaseUser user,
-            @NonNull FirebaseFirestore db) {
+            @NonNull String uid,
+            @NonNull FetchCloudProxiesCallback callback) {
         try {
-            ProviderInstaller.installIfNeeded(appCtx);
-        } catch (Throwable ignored) {
+            FirebaseApp app = GoogleAuthManager.ensureFirebaseApp(appCtx);
+            String dbUrl = resolveRealtimeDatabaseUrl(appCtx, app);
+            if (TextUtils.isEmpty(dbUrl)) {
+                postToMain(() -> callback.onError(appCtx.getString(R.string.msg_rtdb_not_found)));
+                return;
+            }
+            GetTokenResult tokenResult = Tasks.await(user.getIdToken(false), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            String idToken = tokenResult != null ? tokenResult.getToken() : null;
+            if (TextUtils.isEmpty(idToken)) {
+                postToMain(() -> callback.onError(appCtx.getString(R.string.msg_cloud_proxies_requires_login)));
+                return;
+            }
+
+            String endpoint = buildRealtimeProxiesRestEndpoint(dbUrl, uid, idToken);
+            String rawJson = getRealtimeNodeViaRest(endpoint);
+            List<ProxyConfig> parsed = parseRealtimeProxiesJson(rawJson);
+            sortCloudProxies(parsed);
+            postToMain(() -> callback.onLoaded(parsed));
+        } catch (RealtimeRestException restEx) {
+            String friendly;
+            if (restEx.statusCode == 401 || restEx.statusCode == 403) {
+                friendly = appCtx.getString(R.string.msg_firestore_permission_denied);
+            } else if (restEx.statusCode == 404) {
+                friendly = appCtx.getString(R.string.msg_rtdb_not_found);
+            } else {
+                friendly = appCtx.getString(R.string.msg_firestore_unavailable) + ": HTTP " + restEx.statusCode;
+            }
+            postToMain(() -> callback.onError(friendly));
+        } catch (TimeoutException timeoutEx) {
+            postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_timeout)));
+        } catch (Exception e) {
+            String msg = e.getMessage() != null && !e.getMessage().isEmpty()
+                    ? appCtx.getString(R.string.msg_firestore_unavailable) + ": " + e.getMessage()
+                    : appCtx.getString(R.string.msg_firestore_unavailable);
+            postToMain(() -> callback.onError(msg));
+        }
+    }
+
+    public static void deleteCloudProxy(
+            @NonNull Context context,
+            @NonNull ProxyConfig proxy,
+            @NonNull DeleteCloudProxyCallback callback) {
+        List<ProxyConfig> seeded = seededCloudProxiesForTesting;
+        if (seeded != null) {
+            String targetKey = buildProxyDocKey(proxy);
+            List<ProxyConfig> next = new ArrayList<>();
+            for (ProxyConfig p : seeded) {
+                if (!buildProxyDocKey(p).equals(targetKey)) {
+                    next.add(p);
+                }
+            }
+            seededCloudProxiesForTesting = next;
+            postToMain(callback::onDeleted);
+            return;
+        }
+
+        Context appCtx = context.getApplicationContext() != null
+                ? context.getApplicationContext()
+                : context;
+        FirebaseUser user = GoogleAuthManager.getCurrentUser(appCtx);
+        if (user == null || TextUtils.isEmpty(user.getUid())) {
+            postToMain(() -> callback.onError(appCtx.getString(R.string.msg_cloud_proxies_requires_login)));
+            return;
+        }
+        if (!hasActiveNetworkConnection(appCtx)) {
+            postToMain(() -> callback.onError(appCtx.getString(R.string.msg_sync_no_network)));
+            return;
+        }
+
+        SYNC_EXECUTOR.execute(() -> {
+            String uid = user.getUid().trim();
+            String proxyKey = buildProxyDocKey(proxy);
+            FirebaseDatabase rtdb = getRealtimeDatabase(appCtx);
+            if (rtdb != null) {
+                try {
+                    Tasks.await(
+                            rtdb.getReference("users").child(uid).child("proxies").child(proxyKey).removeValue(),
+                            TASK_TIMEOUT_SECONDS,
+                            TimeUnit.SECONDS
+                    );
+                    postToMain(callback::onDeleted);
+                    return;
+                } catch (Exception sdkError) {
+                    if (isPermissionDeniedError(sdkError)) {
+                        postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_permission_denied)));
+                        return;
+                    }
+                    Log.w(TAG, "Realtime Database delete failed, trying REST fallback", sdkError);
+                }
+            }
+
+            try {
+                FirebaseApp app = GoogleAuthManager.ensureFirebaseApp(appCtx);
+                String dbUrl = resolveRealtimeDatabaseUrl(appCtx, app);
+                GetTokenResult tokenResult = Tasks.await(user.getIdToken(false), TASK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                String idToken = tokenResult != null ? tokenResult.getToken() : null;
+                if (TextUtils.isEmpty(dbUrl) || TextUtils.isEmpty(idToken)) {
+                    postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_unavailable)));
+                    return;
+                }
+                String base = trimTrailingSlash(dbUrl.trim());
+                String endpoint = base + "/users/" + URLEncoder.encode(uid, "UTF-8").replace("+", "%20")
+                        + "/proxies/" + URLEncoder.encode(proxyKey, "UTF-8").replace("+", "%20")
+                        + ".json?auth=" + URLEncoder.encode(idToken, "UTF-8");
+                HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+                conn.setConnectTimeout(REST_TIMEOUT_MS);
+                conn.setReadTimeout(REST_TIMEOUT_MS);
+                conn.setRequestMethod("DELETE");
+                int code = conn.getResponseCode();
+                conn.disconnect();
+                if (code >= 200 && code < 300) {
+                    postToMain(callback::onDeleted);
+                } else {
+                    postToMain(() -> callback.onError(appCtx.getString(R.string.msg_firestore_unavailable) + ": HTTP " + code));
+                }
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                postToMain(() -> callback.onError(msg));
+            }
+        });
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static String buildRealtimeProxiesRestEndpoint(
+            @NonNull String databaseUrl,
+            @NonNull String uid,
+            @NonNull String idToken) throws Exception {
+        String base = trimTrailingSlash(databaseUrl.trim());
+        String encodedUid = URLEncoder.encode(uid, "UTF-8").replace("+", "%20");
+        String encodedAuth = URLEncoder.encode(idToken, "UTF-8");
+        return base + "/users/" + encodedUid + "/proxies.json?auth=" + encodedAuth;
+    }
+
+    @NonNull
+    private static String getRealtimeNodeViaRest(@NonNull String endpoint) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setConnectTimeout(REST_TIMEOUT_MS);
+        conn.setReadTimeout(REST_TIMEOUT_MS);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("Accept", "application/json");
+
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            String detail = readErrorBody(conn);
+            conn.disconnect();
+            throw new RealtimeRestException(code, detail);
+        }
+        String body = readStream(conn.getInputStream());
+        conn.disconnect();
+        return body;
+    }
+
+    @NonNull
+    private static List<ProxyConfig> parseRealtimeProxiesSnapshot(@Nullable DataSnapshot snapshot) {
+        List<ProxyConfig> list = new ArrayList<>();
+        if (snapshot == null || !snapshot.exists()) {
+            return list;
+        }
+        int idx = 0;
+        for (DataSnapshot child : snapshot.getChildren()) {
+            Object rawVal = child.getValue();
+            if (!(rawVal instanceof Map)) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> map = (Map<String, Object>) rawVal;
+            ProxyConfig parsed = parseRealtimeProxyMap(map, idx++);
+            if (parsed != null) {
+                list.add(parsed);
+            }
+        }
+        return list;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static List<ProxyConfig> parseRealtimeProxiesJson(@Nullable String rawJson) {
+        List<ProxyConfig> list = new ArrayList<>();
+        if (rawJson == null) {
+            return list;
+        }
+        String trimmed = rawJson.trim();
+        if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed)) {
+            return list;
         }
         try {
-            Tasks.await(user.getIdToken(false), 10L, TimeUnit.SECONDS);
-        } catch (Exception ignored) {
+            JSONObject obj = new JSONObject(trimmed);
+            Iterator<String> keys = obj.keys();
+            int idx = 0;
+            while (keys.hasNext()) {
+                String key = keys.next();
+                JSONObject item = obj.optJSONObject(key);
+                if (item == null) {
+                    continue;
+                }
+                Map<String, Object> map = new HashMap<>();
+                map.put("name", item.optString("name", ""));
+                map.put("protocol", item.optString("protocol", ProxyConfig.Protocol.HTTP.name()));
+                map.put("host", item.optString("host", ""));
+                map.put("port", item.optInt("port", 0));
+                map.put("authMethod", item.optString("authMethod", ProxyConfig.AuthMethod.NONE.name()));
+                map.put("username", item.optString("username", ""));
+                map.put("password", item.optString("password", ""));
+                map.put("dnsMode", item.optString("dnsMode", ProxyConfig.DnsMode.PROXY.name()));
+                map.put("customDns", item.optString("customDns", ""));
+                map.put("enabled", item.optBoolean("enabled", true));
+                map.put("pinned", item.optBoolean("pinned", false));
+                map.put("sortOrder", item.optInt("sortOrder", 0));
+                ProxyConfig parsed = parseRealtimeProxyMap(map, idx++);
+                if (parsed != null) {
+                    list.add(parsed);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to parse Realtime Database proxies JSON", e);
         }
-        try {
-            Tasks.await(db.enableNetwork(), 10L, TimeUnit.SECONDS);
+        return list;
+    }
+
+    @Nullable
+    private static ProxyConfig parseRealtimeProxyMap(@NonNull Map<String, Object> map, int index) {
+        String host = asString(map.get("host")).trim();
+        int port = asInt(map.get("port"), 0);
+        if (host.isEmpty() || port < 1 || port > 65535) {
+            return null;
+        }
+        ProxyConfig proxy = new ProxyConfig();
+        proxy.setId(-1000L - index);
+        proxy.setName(asString(map.get("name")));
+        proxy.setProtocol(ProxyConfig.Protocol.fromString(asString(map.get("protocol"))));
+        proxy.setHost(host);
+        proxy.setPort(port);
+        proxy.setAuthMethod(ProxyConfig.AuthMethod.fromString(asString(map.get("authMethod"))));
+        proxy.setUsername(asString(map.get("username")));
+        proxy.setPassword(asString(map.get("password")));
+        proxy.setDnsMode(ProxyConfig.DnsMode.fromString(asString(map.get("dnsMode"))));
+        proxy.setCustomDns(asString(map.get("customDns")));
+        proxy.setEnabled(asBoolean(map.get("enabled"), true));
+        proxy.setPinned(asBoolean(map.get("pinned"), false));
+        proxy.setSortOrder(asInt(map.get("sortOrder"), 0));
+        proxy.setLatencyMs(ProxyConfig.LATENCY_UNTESTED);
+        return proxy;
+    }
+
+    /**
+     * Merges proxies loaded from Cloud with matching local SQLite proxies so status/latency,
+     * local ID, exit IP, and pin state stay accurate while keeping cloud-only entries visible.
+     */
+    @NonNull
+    public static List<ProxyConfig> mergeCloudWithLocalTelemetry(
+            @Nullable List<ProxyConfig> cloudProxies,
+            @Nullable List<ProxyConfig> localProxies) {
+        if (cloudProxies == null || cloudProxies.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, ProxyConfig> localByKey = new HashMap<>();
+        if (localProxies != null) {
+            for (ProxyConfig local : localProxies) {
+                if (local != null) {
+                    localByKey.put(buildProxyDocKey(local), local);
+                }
+            }
+        }
+        List<ProxyConfig> merged = new ArrayList<>(cloudProxies.size());
+        for (int i = 0; i < cloudProxies.size(); i++) {
+            ProxyConfig cloud = cloudProxies.get(i);
+            if (cloud == null) {
+                continue;
+            }
+            ProxyConfig item = cloud.copy();
+            ProxyConfig local = localByKey.get(buildProxyDocKey(cloud));
+            if (local != null) {
+                item.setId(local.getId());
+                item.setLatencyMs(local.getLatencyMs());
+                item.setExitIp(local.getExitIp());
+                item.setCountry(local.getCountry());
+                item.setLastCheckedAt(local.getLastCheckedAt());
+                item.setFailCount(local.getFailCount());
+                item.setPinned(local.isPinned());
+                item.setPinnedAt(local.getPinnedAt());
+            } else if (item.getId() >= 0) {
+                item.setId(-1000L - i);
+            }
+            merged.add(item);
+        }
+        sortCloudProxies(merged);
+        return merged;
+    }
+
+    private static void sortCloudProxies(@NonNull List<ProxyConfig> list) {
+        Collections.sort(list, Comparator
+                .comparing(ProxyConfig::isPinned, Comparator.reverseOrder())
+                .thenComparingInt(ProxyConfig::getSortOrder)
+                .thenComparing(ProxyConfig::getDisplayTitle, String.CASE_INSENSITIVE_ORDER));
+    }
+
+    @NonNull
+    private static String asString(@Nullable Object value) {
+        return value != null ? String.valueOf(value) : "";
+    }
+
+    private static int asInt(@Nullable Object value, int fallback) {
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        if (value != null) {
+            try {
+                return Integer.parseInt(String.valueOf(value).trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean asBoolean(@Nullable Object value, boolean fallback) {
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        if (value != null) {
+            return Boolean.parseBoolean(String.valueOf(value).trim());
+        }
+        return fallback;
+    }
+
+    @NonNull
+    private static String readStream(@Nullable InputStream stream) {
+        if (stream == null) {
+            return "";
+        }
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line);
+            }
+            return sb.toString();
         } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    @NonNull
+    private static String readErrorBody(@NonNull HttpURLConnection conn) {
+        return readStream(conn.getErrorStream());
+    }
+
+    private static boolean isPermissionDeniedError(@Nullable Throwable error) {
+        Throwable cur = error;
+        while (cur != null) {
+            if (cur instanceof DatabaseException) {
+                String msg = cur.getMessage();
+                if (msg != null && msg.toLowerCase(Locale.ROOT).contains("permission denied")) {
+                    return true;
+                }
+            }
+            String msg = cur.getMessage();
+            if (msg != null && msg.toLowerCase(Locale.ROOT).contains("permission_denied")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static final class RealtimeRestException extends Exception {
+        final int statusCode;
+
+        RealtimeRestException(int statusCode, String message) {
+            super(message);
+            this.statusCode = statusCode;
         }
     }
 
@@ -677,86 +906,6 @@ public final class CloudSyncManager {
         }
     }
 
-    private interface SourceQueryCaller {
-        Task<QuerySnapshot> call(Source source);
-    }
-
-    private static QuerySnapshot executeReadWithRetry(
-            @NonNull FirebaseFirestore db,
-            @NonNull SourceQueryCaller caller) throws Exception {
-        Exception lastError = null;
-        for (int attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt++) {
-            try {
-                Source source = attempt == 1 ? Source.DEFAULT : Source.SERVER;
-                return awaitTask(caller.call(source), TASK_TIMEOUT_SECONDS);
-            } catch (Exception e) {
-                lastError = e;
-                if (!FirestoreErrorHelper.isTransientRetryable(e) || attempt >= MAX_TRANSIENT_ATTEMPTS) {
-                    throw e;
-                }
-                recoverNetworkBeforeRetry(db, attempt);
-            }
-        }
-        throw lastError;
-    }
-
-    private static DocumentSnapshot executeDocReadWithRetry(
-            @NonNull FirebaseFirestore db,
-            @NonNull DocumentReference docRef) throws Exception {
-        Exception lastError = null;
-        for (int attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt++) {
-            try {
-                Source source = attempt == 1 ? Source.DEFAULT : Source.SERVER;
-                return awaitTask(docRef.get(source), TASK_TIMEOUT_SECONDS);
-            } catch (Exception e) {
-                lastError = e;
-                if (!FirestoreErrorHelper.isTransientRetryable(e) || attempt >= MAX_TRANSIENT_ATTEMPTS) {
-                    throw e;
-                }
-                recoverNetworkBeforeRetry(db, attempt);
-            }
-        }
-        throw lastError;
-    }
-
-    private static <T> T executeWithRetry(
-            @NonNull FirebaseFirestore db,
-            @NonNull Supplier<Task<T>> taskSupplier) throws Exception {
-        Exception lastError = null;
-        for (int attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt++) {
-            try {
-                return awaitTask(taskSupplier.get(), TASK_TIMEOUT_SECONDS);
-            } catch (Exception e) {
-                lastError = e;
-                if (!FirestoreErrorHelper.isTransientRetryable(e) || attempt >= MAX_TRANSIENT_ATTEMPTS) {
-                    throw e;
-                }
-                recoverNetworkBeforeRetry(db, attempt);
-            }
-        }
-        throw lastError;
-    }
-
-    private static <T> T awaitTask(@NonNull Task<T> task, long timeoutSeconds) throws Exception {
-        try {
-            return Tasks.await(task, timeoutSeconds, TimeUnit.SECONDS);
-        } catch (TimeoutException e) {
-            throw e;
-        }
-    }
-
-    private static void recoverNetworkBeforeRetry(@NonNull FirebaseFirestore db, int attempt) {
-        try {
-            Tasks.await(db.enableNetwork(), 8L, TimeUnit.SECONDS);
-        } catch (Exception ignored) {
-        }
-        try {
-            Thread.sleep(600L * attempt);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     @VisibleForTesting
     @NonNull
     public static String buildProxyDocKey(@NonNull ProxyConfig proxy) {
@@ -776,53 +925,83 @@ public final class CloudSyncManager {
         return key.isEmpty() ? "proxy_" + hash : key;
     }
 
-    private static String buildSyncEventId(@NonNull String uid) {
-        String uidPrefix = uid.replaceAll("[^a-zA-Z0-9_\\-]", "");
-        if (uidPrefix.length() > 16) {
-            uidPrefix = uidPrefix.substring(0, 16);
-        }
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        return "sync_" + uidPrefix + "_" + System.currentTimeMillis() + "_" + suffix;
-    }
-
-    private static Map<String, Object> buildUserSummaryMap(
-            @NonNull Context context,
-            @NonNull FirebaseUser user,
-            @NonNull List<ProxyConfig> proxies,
-            @NonNull SettingsPreferences prefs,
-            int syncCount,
-            boolean isCreate) {
-        int totalProxies = Math.min(5000, proxies.size());
-        int workingProxies = 0;
-        for (ProxyConfig p : proxies) {
-            if (p.getLatencyMs() > 0) {
-                workingProxies++;
+    @VisibleForTesting
+    @NonNull
+    public static Map<String, Object> buildRealtimeUserPayload(
+            @NonNull String uid,
+            @Nullable List<ProxyConfig> proxies,
+            boolean restServerTimestamp) {
+        Map<String, Object> proxiesMap = new LinkedHashMap<>();
+        if (proxies != null) {
+            for (ProxyConfig local : proxies) {
+                if (local == null || local.getHost().trim().isEmpty()
+                        || local.getPort() < 1 || local.getPort() > 65535) {
+                    continue;
+                }
+                String key = buildProxyDocKey(local);
+                proxiesMap.put(key, buildRealtimeProxyMap(local, restServerTimestamp));
             }
         }
-        workingProxies = Math.min(5000, workingProxies);
-
-        Map<String, Object> map = new HashMap<>();
-        map.put("displayName", truncate(GoogleAuthManager.getDisplayLabel(user, "TopProxy User"), 100));
-        map.put("email", truncate(user.getEmail() != null ? user.getEmail() : "", 160));
-        map.put("proxyCount", totalProxies);
-        map.put("workingProxyCount", workingProxies);
-        map.put("firewallEnabled", prefs.isFirewallEnabled());
-        map.put("privateRoutingEnabled", prefs.isPrivateNetworkRoutingEnabled());
-        map.put("themeMode", prefs.getThemeMode().name());
-        map.put("languageTag", safeLanguageTag(prefs));
-        map.put("lastDeviceModel", truncate(getDeviceLabel(), 120));
-        map.put("appVersion", truncate(BuildConfig.VERSION_NAME, 30));
-        map.put("syncCount", Math.min(1_000_000, Math.max(0, syncCount)));
-        map.put("updatedAt", FieldValue.serverTimestamp());
-        map.put("lastSyncAt", FieldValue.serverTimestamp());
-        if (isCreate) {
-            map.put("userId", user.getUid());
-            map.put("createdAt", FieldValue.serverTimestamp());
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("userId", uid);
+        root.put("proxyCount", Math.max(0, Math.min(5000, proxiesMap.size())));
+        root.put("updatedAt", realtimeTimestampToken(restServerTimestamp));
+        if (!proxiesMap.isEmpty()) {
+            root.put("proxies", proxiesMap);
         }
+        return root;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static Map<String, Object> buildRealtimeProxyMap(
+            @NonNull ProxyConfig proxy,
+            boolean restServerTimestamp) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("name", truncate(proxy.getName(), 120));
+        map.put("protocol", proxy.getProtocol().name());
+        map.put("host", truncate(proxy.getHost(), 255));
+        map.put("port", Math.max(1, Math.min(65535, proxy.getPort())));
+        map.put("authMethod", proxy.getAuthMethod().name());
+        map.put("username", truncate(proxy.getUsername(), 160));
+        map.put("password", truncate(proxy.getPassword(), 256));
+        map.put("dnsMode", proxy.getDnsMode().name());
+        map.put("customDns", truncate(proxy.getCustomDns(), 256));
+        map.put("enabled", proxy.isEnabled());
+        map.put("pinned", proxy.isPinned());
+        map.put("sortOrder", Math.max(0, Math.min(100_000, proxy.getSortOrder())));
+        map.put("updatedAt", realtimeTimestampToken(restServerTimestamp));
         return map;
     }
 
-    private static Map<String, Object> buildCloudProxyMap(@NonNull ProxyConfig proxy, boolean isCreate) {
+    @NonNull
+    private static Object realtimeTimestampToken(boolean restServerTimestamp) {
+        if (restServerTimestamp) {
+            Map<String, String> restSv = new HashMap<>(1);
+            restSv.put(".sv", "timestamp");
+            return restSv;
+        }
+        return ServerValue.TIMESTAMP;
+    }
+
+    private static int extractProxyCount(@NonNull Map<String, Object> root) {
+        Object countObj = root.get("proxyCount");
+        return countObj instanceof Number ? ((Number) countObj).intValue() : 0;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static Map<String, Object> buildUserSummaryMap(@NonNull String uid, int proxyCount) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("userId", uid);
+        map.put("proxyCount", Math.max(0, Math.min(5000, proxyCount)));
+        map.put("updatedAt", FieldValue.serverTimestamp());
+        return map;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static Map<String, Object> buildCloudProxyMap(@NonNull ProxyConfig proxy) {
         Map<String, Object> map = new HashMap<>();
         map.put("name", truncate(proxy.getName(), 120));
         map.put("protocol", proxy.getProtocol().name());
@@ -834,190 +1013,9 @@ public final class CloudSyncManager {
         map.put("dnsMode", proxy.getDnsMode().name());
         map.put("customDns", truncate(proxy.getCustomDns(), 256));
         map.put("enabled", proxy.isEnabled());
-        map.put("latencyMs", Math.max(-2L, Math.min(600_000L, proxy.getLatencyMs())));
-        map.put("exitIp", truncate(proxy.getExitIp(), 64));
-        map.put("country", truncate(proxy.getCountry(), 64));
         map.put("sortOrder", Math.max(0, Math.min(100_000, proxy.getSortOrder())));
         map.put("updatedAt", FieldValue.serverTimestamp());
-        if (isCreate) {
-            map.put("createdAt", FieldValue.serverTimestamp());
-        }
         return map;
-    }
-
-    private static Map<String, Object> buildSyncPreferencesMap(@NonNull SettingsPreferences prefs, boolean isCreate) {
-        Map<String, Object> map = new HashMap<>();
-        map.put("themeMode", prefs.getThemeMode().name());
-        map.put("languageTag", safeLanguageTag(prefs));
-        map.put("autoStopOnDisconnect", prefs.isAutoStopOnDisconnectEnabled());
-        map.put("vpnTimerMinutes", Math.max(0, Math.min(1440, prefs.getVpnTimerMinutes())));
-        map.put("firewallEnabled", prefs.isFirewallEnabled());
-        map.put("privateRoutingEnabled", prefs.isPrivateNetworkRoutingEnabled());
-        map.put("privateRoutingRanges", truncate(prefs.getPrivateNetworkRangesText(), 2000));
-        map.put("updatedAt", FieldValue.serverTimestamp());
-        if (isCreate) {
-            map.put("createdAt", FieldValue.serverTimestamp());
-        }
-        return map;
-    }
-
-    private static Map<String, Object> buildSyncEventMap(
-            @NonNull FirebaseUser user,
-            int uploaded,
-            int downloaded,
-            int totalProxies) {
-        Map<String, Object> map = new HashMap<>();
-        map.put("userId", user.getUid());
-        map.put("userLabel", truncate(GoogleAuthManager.getDisplayLabel(user, "User"), 120));
-        map.put("deviceModel", truncate(getDeviceLabel(), 120));
-        map.put("uploadedProxies", Math.max(0, Math.min(5000, uploaded)));
-        map.put("downloadedProxies", Math.max(0, Math.min(5000, downloaded)));
-        map.put("totalProxies", Math.max(0, Math.min(5000, totalProxies)));
-        map.put("appVersion", truncate(BuildConfig.VERSION_NAME, 30));
-        map.put("createdAt", FieldValue.serverTimestamp());
-        return map;
-    }
-
-    @Nullable
-    private static ProxyConfig parseCloudProxy(@NonNull DocumentSnapshot doc) {
-        String host = doc.getString("host");
-        Object rawPort = doc.get("port");
-        int port = rawPort instanceof Number ? ((Number) rawPort).intValue() : -1;
-        if (host == null || host.trim().isEmpty() || port < 1 || port > 65535) {
-            return null;
-        }
-        ProxyConfig p = new ProxyConfig();
-        p.setName(nonNull(doc.getString("name")));
-        p.setProtocol(ProxyConfig.Protocol.fromString(doc.getString("protocol")));
-        p.setHost(host.trim());
-        p.setPort(port);
-        p.setAuthMethod(ProxyConfig.AuthMethod.fromString(doc.getString("authMethod")));
-        p.setUsername(nonNull(doc.getString("username")));
-        p.setPassword(nonNull(doc.getString("password")));
-        p.setDnsMode(ProxyConfig.DnsMode.fromString(doc.getString("dnsMode")));
-        p.setCustomDns(nonNull(doc.getString("customDns")));
-
-        Boolean enabled = doc.getBoolean("enabled");
-        p.setEnabled(enabled == null || enabled);
-
-        Object rawLatency = doc.get("latencyMs");
-        p.setLatencyMs(rawLatency instanceof Number ? ((Number) rawLatency).longValue() : ProxyConfig.LATENCY_UNTESTED);
-
-        p.setExitIp(nonNull(doc.getString("exitIp")));
-        p.setCountry(nonNull(doc.getString("country")));
-
-        Object rawSort = doc.get("sortOrder");
-        p.setSortOrder(rawSort instanceof Number ? ((Number) rawSort).intValue() : 0);
-        return p;
-    }
-
-    private static void applyCloudPreferences(@NonNull SettingsPreferences prefs, @NonNull DocumentSnapshot doc) {
-        String theme = doc.getString("themeMode");
-        if (!TextUtils.isEmpty(theme)) {
-            prefs.setThemeMode(SettingsPreferences.ThemeMode.fromStoredValue(theme));
-        }
-        String lang = doc.getString("languageTag");
-        if (!TextUtils.isEmpty(lang)) {
-            prefs.setAppLanguage(SettingsPreferences.AppLanguage.fromTag(lang));
-        }
-        Boolean autoStop = doc.getBoolean("autoStopOnDisconnect");
-        if (autoStop != null) {
-            prefs.setAutoStopOnDisconnectEnabled(autoStop);
-        }
-        Object rawTimer = doc.get("vpnTimerMinutes");
-        if (rawTimer instanceof Number) {
-            prefs.setVpnTimerMinutes(((Number) rawTimer).intValue());
-        }
-        Boolean firewall = doc.getBoolean("firewallEnabled");
-        if (firewall != null) {
-            prefs.setFirewallEnabled(firewall);
-        }
-        Boolean privateRouting = doc.getBoolean("privateRoutingEnabled");
-        if (privateRouting != null) {
-            prefs.setPrivateNetworkRoutingEnabled(privateRouting);
-        }
-        String ranges = doc.getString("privateRoutingRanges");
-        if (ranges != null) {
-            prefs.setPrivateNetworkRangesText(ranges);
-        }
-    }
-
-    @Nullable
-    private static ProxyConfig parseCloudProxyFromRest(@NonNull FirestoreRestClient.RestDocument doc) {
-        String host = doc.getString("host");
-        Number rawPort = doc.getNumber("port");
-        int port = rawPort != null ? rawPort.intValue() : -1;
-        if (host == null || host.trim().isEmpty() || port < 1 || port > 65535) {
-            return null;
-        }
-        ProxyConfig p = new ProxyConfig();
-        p.setName(nonNull(doc.getString("name")));
-        p.setProtocol(ProxyConfig.Protocol.fromString(doc.getString("protocol")));
-        p.setHost(host.trim());
-        p.setPort(port);
-        p.setAuthMethod(ProxyConfig.AuthMethod.fromString(doc.getString("authMethod")));
-        p.setUsername(nonNull(doc.getString("username")));
-        p.setPassword(nonNull(doc.getString("password")));
-        p.setDnsMode(ProxyConfig.DnsMode.fromString(doc.getString("dnsMode")));
-        p.setCustomDns(nonNull(doc.getString("customDns")));
-
-        Boolean enabled = doc.getBoolean("enabled");
-        p.setEnabled(enabled == null || enabled);
-
-        p.setLatencyMs(doc.getLong("latencyMs", ProxyConfig.LATENCY_UNTESTED));
-        p.setExitIp(nonNull(doc.getString("exitIp")));
-        p.setCountry(nonNull(doc.getString("country")));
-        p.setSortOrder(doc.getInt("sortOrder"));
-        return p;
-    }
-
-    private static void applyCloudPreferencesFromRest(
-            @NonNull SettingsPreferences prefs,
-            @NonNull FirestoreRestClient.RestDocument doc) {
-        String theme = doc.getString("themeMode");
-        if (!TextUtils.isEmpty(theme)) {
-            prefs.setThemeMode(SettingsPreferences.ThemeMode.fromStoredValue(theme));
-        }
-        String lang = doc.getString("languageTag");
-        if (!TextUtils.isEmpty(lang)) {
-            prefs.setAppLanguage(SettingsPreferences.AppLanguage.fromTag(lang));
-        }
-        Boolean autoStop = doc.getBoolean("autoStopOnDisconnect");
-        if (autoStop != null) {
-            prefs.setAutoStopOnDisconnectEnabled(autoStop);
-        }
-        Number rawTimer = doc.getNumber("vpnTimerMinutes");
-        if (rawTimer != null) {
-            prefs.setVpnTimerMinutes(rawTimer.intValue());
-        }
-        Boolean firewall = doc.getBoolean("firewallEnabled");
-        if (firewall != null) {
-            prefs.setFirewallEnabled(firewall);
-        }
-        Boolean privateRouting = doc.getBoolean("privateRoutingEnabled");
-        if (privateRouting != null) {
-            prefs.setPrivateNetworkRoutingEnabled(privateRouting);
-        }
-        String ranges = doc.getString("privateRoutingRanges");
-        if (ranges != null) {
-            prefs.setPrivateNetworkRangesText(ranges);
-        }
-    }
-
-    @NonNull
-    private static String safeLanguageTag(@NonNull SettingsPreferences prefs) {
-        String tag = truncate(prefs.getAppLanguage().getTag(), 20);
-        return tag.isEmpty() ? "system" : tag;
-    }
-
-    @NonNull
-    private static String getDeviceLabel() {
-        String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
-        String model = Build.MODEL != null ? Build.MODEL.trim() : "Android";
-        if (mfg.isEmpty() || model.toLowerCase(Locale.ROOT).startsWith(mfg.toLowerCase(Locale.ROOT))) {
-            return model;
-        }
-        return mfg + " " + model;
     }
 
     @NonNull
@@ -1042,10 +1040,5 @@ public final class CloudSyncManager {
         }
         String trimmed = val.trim();
         return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
-    }
-
-    @NonNull
-    private static String nonNull(@Nullable String val) {
-        return val != null ? val : "";
     }
 }

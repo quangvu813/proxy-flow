@@ -97,7 +97,7 @@
             android:theme="@style/Theme.ProxyFlow" />
 
         <activity
-            android:name=".ui.FirewallRulesActivity"
+            android:name=".ui.FirewallBlockedAppsActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:theme="@style/Theme.ProxyFlow" />

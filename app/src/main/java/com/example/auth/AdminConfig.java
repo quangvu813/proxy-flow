@@ -44,7 +44,6 @@ public final class AdminConfig {
 
     public static final String PERM_ADMIN_DASHBOARD_VIEW = "admin.dashboard.view";
     public static final String PERM_ADMIN_USERS_LIST = "admin.users.list";
-    public static final String PERM_ADMIN_SYNC_EVENTS_LIST = "admin.sync_events.list";
     public static final String PERM_ADMIN_ROLES_MANAGE = "admin.roles.manage";
     public static final String PERM_WILDCARD = "*";
 

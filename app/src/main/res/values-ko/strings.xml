@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (포르투갈어)</string>
     <string name="lang_system">시스템 언어 따르기</string>
     <string name="setting_auto_stop_title">자동 중지</string>
-    <string name="setting_auto_stop_subtitle">연결이 끊어지면 서비스 자동 중지</string>
+    <string name="setting_auto_stop_subtitle">프록시 연결이 끊어지면 자동 중지</string>
     <string name="settings_group_appearance">화면 표시</string>
     <string name="settings_group_proxy">프록시</string>
     <string name="setting_theme_label">테마</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">방화벽</string>
     <string name="setting_firewall_enable_title">방화벽 활성화</string>
     <string name="setting_firewall_enable_subtitle">특정 앱의 인터넷 접근 차단</string>
+    <string name="setting_firewall_enable_subtitle_count">특정 앱의 인터넷 접근 차단 (%1$d개 앱 차단됨)</string>
+    <string name="firewall_selected_apps_count">인터넷 차단에 %1$d개 앱 선택됨</string>
+    <string name="msg_firewall_apps_saved">방화벽 설정이 저장되었습니다</string>
+    <string name="badge_firewall_blocked">차단됨</string>
+    <string name="setting_firewall_blocked_apps_title">인터넷 차단 목록</string>
+    <string name="setting_firewall_apps_disabled_sub">차단 목록에 앱을 추가하려면 방화벽을 켜세요</string>
+    <string name="setting_firewall_apps_empty_sub">추가된 앱 없음 • 탭하여 앱 추가</string>
+    <string name="setting_firewall_apps_count_sub">%1$d개 앱의 인터넷 접근 차단 중</string>
+    <string name="setting_firewall_apps_paused_sub">목록에 %1$d개 앱 (일시 중지됨)</string>
+    <string name="firewall_apps_summary_header">목록의 %1$d / %2$d개 앱 차단 중</string>
+    <string name="empty_firewall_blocked_apps">차단 목록에 앱이 없습니다.\n아래의 "앱 추가"를 눌러 추가하세요.</string>
+    <string name="action_add_firewall_app">앱 추가</string>
+    <string name="action_remove_blocked_app">차단 목록에서 삭제</string>
+    <string name="status_firewall_app_blocking">인터넷 차단 중</string>
+    <string name="status_firewall_app_paused">일시 중지</string>
+    <string name="msg_firewall_apps_added">%1$d개 앱을 차단 목록에 추가했습니다</string>
+    <string name="msg_firewall_app_removed">%1$s 앱을 차단 목록에서 삭제했습니다</string>
     <string name="setting_firewall_rules_title">방화벽 규칙</string>
     <string name="setting_firewall_rules_default_sub">규칙 1 구성</string>
     <string name="setting_firewall_rules_summary_single">%1$s 구성</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">구성된 방화벽 규칙이 없습니다.\n"규칙 추가"를 눌러 새로 만드세요.</string>
     <string name="title_pick_blocked_apps">인터넷을 차단할 앱 선택</string>
     <string name="action_done">완료</string>
-    <string name="log_firewall_toggled_on">방화벽 활성화됨 (활성 규칙 %1$d개)</string>
+    <string name="log_firewall_toggled_on">방화벽 활성화됨 (%1$d개 앱 차단)</string>
     <string name="log_firewall_toggled_off">방화벽 비활성화됨</string>
     <string name="log_firewall_blocked_request">방화벽이 %1$s의 %2$s 접근을 차단했습니다</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">VPN 상태, 카운트다운 및 경고를 표시하려면 알림 권한이 필요합니다.</string>
     <string name="action_grant_permission">허용</string>
     <string name="msg_notif_permission_denied">알림 권한이 거부되었습니다</string>
-    <string name="action_test_notification">테스트 알림 보내기</string>
-    <string name="msg_test_notification_sent">테스트 알림을 보냈습니다</string>
-    <string name="notif_test_title">TopProxy 테스트 알림</string>
-    <string name="notif_test_body">알림 및 VPN 카운트다운 경고가 정상 작동하고 있습니다.</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">로그인</string>
@@ -522,4 +535,76 @@
     <string name="msg_proxy_selected">선택된 프록시: %1$s</string>
     <string name="msg_empty_proxy_picker">저장된 프록시가 없습니다. 연결하려면 프록시를 추가하세요.</string>
     <string name="cd_select_active_proxy">활성 프록시 선택 또는 변경</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">배터리 절약</string>
+    <string name="setting_battery_mode_title">모드 선택</string>
+    <string name="setting_battery_desc_title">배터리 절약 설명</string>
+    <string name="setting_battery_desc_subtitle">로그, 송수신 속도 측정 및 상태 업데이트만 최적화하며 인터넷 속도에는 영향을 주지 않습니다 (기본값: Balance).</string>
+    <string name="title_battery_mode_dialog">배터리 절약 모드 선택</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance (기본값)</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">1초마다 속도 측정 및 전체 DNS/연결 로그 기록. 최대 인터넷 속도.</string>
+    <string name="battery_mode_balance_desc">2초마다 속도 측정 및 중복 로그 감소. 최대 인터넷 속도를 유지하며 균형 있게 절약.</string>
+    <string name="battery_mode_saver_desc">5초마다 속도 측정 및 필수 로그만 기록하여 인터넷 속도 저하 없이 배터리를 최대로 절약합니다.</string>
+    <string name="battery_mode_perform_summary">Perform • 1초 측정 및 전체 로그</string>
+    <string name="battery_mode_balance_summary">Balance (기본값) • 균형 2초 측정</string>
+    <string name="battery_mode_saver_summary">Saver Battery • 5초 측정 및 최소 로그</string>
+    <string name="desc_battery_saver_dialog">배터리 절약 기능은 로그 기록, 패킷 검사, 송수신 속도 측정 주기만 최적화합니다.\n\n3가지 모드 모두 인터넷 및 프록시 전송 속도를 항상 최우선으로 유지합니다 (기본값: Balance):\n\n• Perform: 1초 측정 및 상세 로그.\n• Balance (기본값): 2초 측정 및 중복 로그 축소.\n• Saver Battery: 5초 측정 및 핵심 연결/오류 로그만 유지.</string>
+    <string name="msg_battery_mode_saved">배터리 절약 모드 설정됨: %1$s</string>
+    <string name="log_battery_mode_changed">배터리 절약 모드가 %1$s(으)로 변경되었습니다</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">고급 설정</string>
+    <string name="setting_notif_advanced_subtitle">기기의 이 앱 시스템 알림 설정을 바로 엽니다</string>
+    <string name="desc_vpn_timer_dialog">VPN 자동 연결 해제 시간을 선택하거나 직접 분 단위를 입력하세요.</string>
+    <string name="action_go_to_advanced_settings">고급 설정으로 이동</string>
+    <string name="msg_cannot_open_system_settings">이 기기에서 시스템 설정을 열 수 없습니다</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">프록시를 상단에 고정</string>
+    <string name="desc_unpin_proxy">프록시 고정 해제</string>
+    <string name="badge_pinned_proxy">고정됨</string>
+    <string name="filter_pinned">고정됨</string>
+    <string name="msg_proxy_pinned">%1$s이(가) 목록 상단에 고정되었습니다</string>
+    <string name="msg_proxy_unpinned">%1$s의 고정이 해제되었습니다</string>
+
+    <!-- Realtime Database Proxy Backup -->
+    <string name="action_sync_across_devices">현재 프록시 목록을 클라우드에 저장</string>
+    <string name="action_syncing_devices">클라우드에 저장 중…</string>
+    <string name="label_last_sync_at">최근 클라우드 저장: %1$s</string>
+    <string name="label_never_synced">프록시 목록이 아직 클라우드에 저장되지 않았습니다</string>
+    <string name="msg_sync_success">목록에 프록시 %1$d개를 저장했습니다</string>
+    <string name="msg_sync_failed">프록시 목록 저장 실패: %1$s</string>
+    <string name="msg_sync_requires_login">프록시 목록을 클라우드에 저장하려면 Google로 로그인하세요</string>
+    <string name="log_cloud_sync_done">목록에 프록시 %1$d개를 저장했습니다</string>
+    <string name="msg_rtdb_not_found">Firebase Console에서 Realtime Database를 찾을 수 없습니다</string>
+    <string name="title_confirm_save_cloud_proxies">프록시 목록을 클라우드에 저장</string>
+    <string name="msg_confirm_save_cloud_proxies">현재 모든 프록시를 클라우드에 저장할까요? 이전 목록은 현재 목록으로 대체됩니다. 저장하시겠습니까?</string>
+    <string name="action_yes">예</string>
+    <string name="action_no">아니요</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">클라우드</string>
+    <string name="action_filter">필터</string>
+    <string name="action_filter_active">필터 (%1$d)</string>
+    <string name="desc_status_filter_button">상태별로 프록시 필터링</string>
+    <string name="title_filter_proxy_status">프록시 상태 필터</string>
+    <string name="desc_filter_proxy_status">필터링할 상태를 선택하거나 필터 해제를 눌러 전체를 보세요.</string>
+    <string name="filter_status_active">작동 중</string>
+    <string name="filter_status_error">오류</string>
+    <string name="filter_status_unverified">미확인</string>
+    <string name="action_clear_filter">필터 해제</string>
+    <string name="action_apply_filter">적용</string>
+    <string name="msg_cloud_proxies_loading">클라우드에서 프록시 불러오는 중...</string>
+    <string name="msg_cloud_proxies_count">클라우드: %1$d개</string>
+    <string name="msg_cloud_proxies_empty">클라우드에 저장된 프록시가 아직 없습니다</string>
+    <string name="msg_cloud_proxies_requires_login">클라우드 프록시를 불러오려면 Google로 로그인하세요</string>
+    <string name="action_cloud_save_local">기기에 저장</string>
+    <string name="action_sign_in">로그인</string>
+    <string name="action_refresh">새로고침</string>
+    <string name="msg_cloud_imported_count">클라우드에서 프록시 %1$d개를 저장했습니다</string>
+    <string name="msg_cloud_all_already_local">모든 클라우드 프록시가 이미 로컬 목록에 있습니다</string>
+    <string name="msg_cloud_proxy_deleted">클라우드 목록에서 프록시를 제거했습니다</string>
 </resources>

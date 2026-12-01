@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (Portugis)</string>
     <string name="lang_system">Ikuti Bahasa Sistem</string>
     <string name="setting_auto_stop_title">Berhenti otomatis</string>
-    <string name="setting_auto_stop_subtitle">Hentikan layanan otomatis saat terputus</string>
+    <string name="setting_auto_stop_subtitle">Berhenti otomatis saat koneksi proxy terputus</string>
     <string name="settings_group_appearance">Tampilan</string>
     <string name="settings_group_proxy">Proxy</string>
     <string name="setting_theme_label">Tema</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">Firewall</string>
     <string name="setting_firewall_enable_title">Aktifkan firewall</string>
     <string name="setting_firewall_enable_subtitle">Blokir aplikasi tertentu dari akses internet</string>
+    <string name="setting_firewall_enable_subtitle_count">Blokir aplikasi tertentu dari akses internet (%1$d aplikasi diblokir)</string>
+    <string name="firewall_selected_apps_count">%1$d aplikasi dipilih untuk blokir internet</string>
+    <string name="msg_firewall_apps_saved">Pengaturan firewall disimpan</string>
+    <string name="badge_firewall_blocked">Diblokir</string>
+    <string name="setting_firewall_blocked_apps_title">Daftar Blokir Internet</string>
+    <string name="setting_firewall_apps_disabled_sub">Aktifkan firewall untuk menambahkan aplikasi ke daftar blokir</string>
+    <string name="setting_firewall_apps_empty_sub">Belum ada aplikasi • Ketuk untuk menambah</string>
+    <string name="setting_firewall_apps_count_sub">Memblokir akses internet untuk %1$d aplikasi</string>
+    <string name="setting_firewall_apps_paused_sub">%1$d aplikasi dalam daftar (dijeda)</string>
+    <string name="firewall_apps_summary_header">Memblokir %1$d / %2$d aplikasi dalam daftar</string>
+    <string name="empty_firewall_blocked_apps">Belum ada aplikasi di daftar blokir.\nKetuk \"Tambah aplikasi\" di bawah.</string>
+    <string name="action_add_firewall_app">Tambah aplikasi</string>
+    <string name="action_remove_blocked_app">Hapus dari daftar blokir</string>
+    <string name="status_firewall_app_blocking">Blokir Internet</string>
+    <string name="status_firewall_app_paused">Dijeda</string>
+    <string name="msg_firewall_apps_added">%1$d aplikasi ditambahkan ke daftar blokir</string>
+    <string name="msg_firewall_app_removed">%1$s dihapus dari daftar blokir</string>
     <string name="setting_firewall_rules_title">Aturan firewall</string>
     <string name="setting_firewall_rules_default_sub">Konfigurasi Aturan 1</string>
     <string name="setting_firewall_rules_summary_single">Konfigurasi %1$s</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">Belum ada aturan firewall.\nKetuk "Tambah aturan" untuk membuat.</string>
     <string name="title_pick_blocked_apps">Pilih Aplikasi yang Diblokir</string>
     <string name="action_done">Selesai</string>
-    <string name="log_firewall_toggled_on">Firewall diaktifkan (%1$d aturan aktif)</string>
+    <string name="log_firewall_toggled_on">Firewall diaktifkan (%1$d aplikasi diblokir)</string>
     <string name="log_firewall_toggled_off">Firewall dinonaktifkan</string>
     <string name="log_firewall_blocked_request">Firewall memblokir %1$s mengakses %2$s</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">Izin notifikasi diperlukan untuk menampilkan status VPN, hitung mundur, dan peringatan.</string>
     <string name="action_grant_permission">Izinkan</string>
     <string name="msg_notif_permission_denied">Izin notifikasi ditolak</string>
-    <string name="action_test_notification">Kirim notifikasi uji</string>
-    <string name="msg_test_notification_sent">Notifikasi uji terkirim</string>
-    <string name="notif_test_title">Notifikasi Uji TopProxy</string>
-    <string name="notif_test_body">Notifikasi dan peringatan hitung mundur VPN berfungsi dengan baik.</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">Masuk</string>
@@ -522,4 +535,76 @@
     <string name="msg_proxy_selected">Proxy dipilih: %1$s</string>
     <string name="msg_empty_proxy_picker">Belum ada proxy tersimpan. Tambahkan proxy untuk terhubung.</string>
     <string name="cd_select_active_proxy">Pilih atau ganti proxy aktif</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">Penghemat baterai</string>
+    <string name="setting_battery_mode_title">Pilih mode</string>
+    <string name="setting_battery_desc_title">Tentang penghemat baterai</string>
+    <string name="setting_battery_desc_subtitle">Hanya mengoptimalkan log, pengukuran kecepatan kirim/terima &amp; pembaruan status; tidak mengurangi kecepatan Internet (default: Balance).</string>
+    <string name="title_battery_mode_dialog">Pilih Mode Penghemat Baterai</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance (Default)</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">Pengukuran kecepatan tiap 1 detik dan log DNS &amp; koneksi lengkap. Kecepatan Internet maksimal.</string>
+    <string name="battery_mode_balance_desc">Pengukuran tiap 2 detik dan log tanpa duplikasi berlebih. Hemat baterai seimbang dengan kecepatan penuh.</string>
+    <string name="battery_mode_saver_desc">Pengukuran tiap 5 detik dan hanya log penting agar baterai maksimal awet tanpa memperlambat Internet.</string>
+    <string name="battery_mode_perform_summary">Perform • Ukur 1s &amp; log lengkap</string>
+    <string name="battery_mode_balance_summary">Balance (Default) • Log seimbang &amp; ukur 2s</string>
+    <string name="battery_mode_saver_summary">Saver Battery • Ukur 5s &amp; log minimal</string>
+    <string name="desc_battery_saver_dialog">Penghemat baterai hanya mengoptimalkan pencatatan log, inspeksi paket, dan interval pengukuran kecepatan kirim/terima.\n\nKecepatan akses Internet melalui Proxy selalu maksimal di ketiga mode (default: Balance):\n\n• Perform: Ukur kecepatan tiap 1s &amp; log detail lengkap.\n• Balance (Default): Ukur kecepatan tiap 2s &amp; log ringkas.\n• Saver Battery: Ukur kecepatan tiap 5s &amp; hanya log koneksi/error penting.</string>
+    <string name="msg_battery_mode_saved">Mode penghemat baterai dipilih: %1$s</string>
+    <string name="log_battery_mode_changed">Mode penghemat baterai diubah ke %1$s</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">Pengaturan lanjutan</string>
+    <string name="setting_notif_advanced_subtitle">Buka langsung pengaturan notifikasi sistem untuk aplikasi ini</string>
+    <string name="desc_vpn_timer_dialog">Pilih berapa lama sebelum VPN putus otomatis, atau masukkan durasi khusus.</string>
+    <string name="action_go_to_advanced_settings">Buka pengaturan lanjutan</string>
+    <string name="msg_cannot_open_system_settings">Tidak dapat membuka pengaturan sistem di perangkat ini</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">Sematkan proxy ke atas</string>
+    <string name="desc_unpin_proxy">Lepas sematan proxy</string>
+    <string name="badge_pinned_proxy">Disematkan</string>
+    <string name="filter_pinned">Disematkan</string>
+    <string name="msg_proxy_pinned">%1$s disematkan di atas daftar</string>
+    <string name="msg_proxy_unpinned">Sematan %1$s dilepas</string>
+
+    <!-- Realtime Database Proxy Backup -->
+    <string name="action_sync_across_devices">Simpan daftar proxy saat ini ke cloud</string>
+    <string name="action_syncing_devices">Menyimpan ke cloud…</string>
+    <string name="label_last_sync_at">Terakhir disimpan ke cloud: %1$s</string>
+    <string name="label_never_synced">Daftar proxy belum disimpan ke cloud</string>
+    <string name="msg_sync_success">Berhasil menyimpan %1$d proxy ke daftar</string>
+    <string name="msg_sync_failed">Gagal menyimpan daftar proxy: %1$s</string>
+    <string name="msg_sync_requires_login">Silakan masuk dengan Google untuk menyimpan daftar proxy ke cloud</string>
+    <string name="log_cloud_sync_done">Berhasil menyimpan %1$d proxy ke daftar</string>
+    <string name="msg_rtdb_not_found">Realtime Database belum ditemukan di Firebase Console</string>
+    <string name="title_confirm_save_cloud_proxies">Simpan daftar proxy ke cloud</string>
+    <string name="msg_confirm_save_cloud_proxies">Simpan semua proxy saat ini ke cloud? Daftar lama akan diganti dengan daftar saat ini. Apakah Anda ingin menyimpan?</string>
+    <string name="action_yes">Ya</string>
+    <string name="action_no">Tidak</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">Cloud</string>
+    <string name="action_filter">Filter</string>
+    <string name="action_filter_active">Filter (%1$d)</string>
+    <string name="desc_status_filter_button">Filter proxy berdasarkan status</string>
+    <string name="title_filter_proxy_status">Filter status proxy</string>
+    <string name="desc_filter_proxy_status">Centang satu atau beberapa status untuk memfilter, atau ketuk Hapus filter untuk melihat semua.</string>
+    <string name="filter_status_active">Aktif</string>
+    <string name="filter_status_error">Error</string>
+    <string name="filter_status_unverified">Belum terverifikasi</string>
+    <string name="action_clear_filter">Hapus filter</string>
+    <string name="action_apply_filter">Terapkan</string>
+    <string name="msg_cloud_proxies_loading">Memuat proxy dari Cloud...</string>
+    <string name="msg_cloud_proxies_count">Cloud: %1$d proxy</string>
+    <string name="msg_cloud_proxies_empty">Belum ada proxy yang disimpan di Cloud</string>
+    <string name="msg_cloud_proxies_requires_login">Masuk dengan Google untuk memuat proxy Cloud</string>
+    <string name="action_cloud_save_local">Simpan lokal</string>
+    <string name="action_sign_in">Masuk</string>
+    <string name="action_refresh">Muat ulang</string>
+    <string name="msg_cloud_imported_count">%1$d proxy Cloud disimpan secara lokal</string>
+    <string name="msg_cloud_all_already_local">Semua proxy Cloud sudah ada di daftar lokal Anda</string>
+    <string name="msg_cloud_proxy_deleted">Proxy dihapus dari daftar Cloud</string>
 </resources>

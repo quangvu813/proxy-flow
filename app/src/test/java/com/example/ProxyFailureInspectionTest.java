@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
 import android.view.View;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.fragment.app.Fragment;
@@ -387,6 +388,73 @@ public class ProxyFailureInspectionTest {
                 "HTTP 502"
         );
         assertTrue(msg.contains("502"));
+    }
+
+    @Test
+    public void proxyListAdapter_pinButtonAndBadgeReflectPinnedStateAndInvokeCallback() {
+        Context context = ApplicationProvider.getApplicationContext();
+        SettingsPreferences prefs = new SettingsPreferences(context);
+        prefs.setAppLanguage(SettingsPreferences.AppLanguage.EN);
+        SettingsPreferences.applyLanguage(SettingsPreferences.AppLanguage.EN);
+
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            RecyclerView parent = new RecyclerView(activity);
+            parent.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(activity));
+
+            final ProxyConfig[] toggled = new ProxyConfig[1];
+            com.example.ui.ProxyListAdapter adapter = new com.example.ui.ProxyListAdapter(
+                    new com.example.ui.ProxyListAdapter.OnProxyActionListener() {
+                        @Override public void onConnectProxy(ProxyConfig proxy) {}
+                        @Override public void onTestProxy(ProxyConfig proxy) {}
+                        @Override public void onEditProxy(ProxyConfig proxy) {}
+                        @Override public void onDeleteProxy(ProxyConfig proxy) {}
+                        @Override public void onTogglePinProxy(ProxyConfig proxy) {
+                            toggled[0] = proxy;
+                        }
+                    });
+
+            ProxyConfig unpinned = new ProxyConfig();
+            unpinned.setId(20L);
+            unpinned.setHost("10.0.0.10");
+            unpinned.setPort(8080);
+            unpinned.setPinned(false);
+
+            ProxyConfig pinned = new ProxyConfig();
+            pinned.setId(21L);
+            pinned.setHost("10.0.0.11");
+            pinned.setPort(8080);
+            pinned.setPinned(true);
+            pinned.setPinnedAt(5000L);
+
+            adapter.submitList(java.util.Arrays.asList(pinned, unpinned));
+
+            @SuppressWarnings("unchecked")
+            RecyclerView.Adapter<RecyclerView.ViewHolder> rawAdapter =
+                    (RecyclerView.Adapter<RecyclerView.ViewHolder>) (RecyclerView.Adapter<?>) adapter;
+
+            RecyclerView.ViewHolder vhPinned = rawAdapter.onCreateViewHolder(parent, 0);
+            rawAdapter.onBindViewHolder(vhPinned, 0);
+            ImageButton pinBtn0 = vhPinned.itemView.findViewById(R.id.btn_proxy_pin);
+            TextView pinnedBadge0 = vhPinned.itemView.findViewById(R.id.tv_pinned_badge);
+            assertNotNull(pinBtn0);
+            assertNotNull(pinnedBadge0);
+            assertEquals(View.VISIBLE, pinnedBadge0.getVisibility());
+            assertEquals("Pinned", pinnedBadge0.getText().toString());
+            assertEquals("Unpin proxy", pinBtn0.getContentDescription().toString());
+            pinBtn0.performClick();
+            assertEquals(21L, toggled[0].getId());
+
+            RecyclerView.ViewHolder vhUnpinned = rawAdapter.onCreateViewHolder(parent, 0);
+            rawAdapter.onBindViewHolder(vhUnpinned, 1);
+            ImageButton pinBtn1 = vhUnpinned.itemView.findViewById(R.id.btn_proxy_pin);
+            TextView pinnedBadge1 = vhUnpinned.itemView.findViewById(R.id.tv_pinned_badge);
+            assertEquals(View.GONE, pinnedBadge1.getVisibility());
+            assertEquals("Pin proxy to top", pinBtn1.getContentDescription().toString());
+            pinBtn1.performClick();
+            assertEquals(20L, toggled[0].getId());
+        }
     }
 
     private static long findProxyId(ProxyRepository repo, String host, int port) {

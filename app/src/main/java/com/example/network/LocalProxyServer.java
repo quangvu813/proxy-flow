@@ -201,8 +201,10 @@ public class LocalProxyServer {
             }
 
             PolicyChecker checker = this.policyChecker;
-            if (checker != null && endpoint != null && !endpoint.host.isEmpty()) {
-                PolicyResult policyResult = checker.checkRequest(client, endpoint.host, endpoint.port);
+            if (checker != null) {
+                String checkHost = endpoint != null ? endpoint.host : "";
+                int checkPort = endpoint != null ? endpoint.port : 0;
+                PolicyResult policyResult = checker.checkRequest(client, checkHost, checkPort);
                 if (policyResult == PolicyResult.BLOCK_FIREWALL) {
                     if (tListener != null) {
                         tListener.onRequestBlocked(callerPkg, policyResult, targetDisplay);

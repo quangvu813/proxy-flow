@@ -115,4 +115,71 @@ public class FirewallAndPrivateRoutingTest {
         assertFalse(PrivateNetworkMatcher.isPrivateOrConfiguredTarget("8.8.8.8", custom));
         assertFalse(PrivateNetworkMatcher.isPrivateOrConfiguredTarget("1.1.1.1", custom));
     }
+
+    @Test
+    public void unifiedFirewall_savesBlockedAppsAndFormatsSubtitle() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        com.example.data.ProxyRepository repo = com.example.data.ProxyRepository.getInstance(context);
+        SettingsPreferences prefs = new SettingsPreferences(context);
+
+        prefs.setFirewallEnabled(false);
+        Set<String> blocked = new LinkedHashSet<>(Arrays.asList("com.example.blocked1", "com.example.blocked2"));
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        repo.saveFirewallBlockedPackages(blocked, latch::countDown);
+        assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        List<FirewallRule> consolidated = repo.getFirewallRulesSync();
+        assertEquals(1, consolidated.size());
+        assertTrue(consolidated.get(0).isEnabled());
+        assertTrue(consolidated.get(0).blocksAllInternet());
+        assertEquals(blocked, consolidated.get(0).getBlockedPackages());
+        assertTrue(repo.getFirewallBlockedPackagesSync().isEmpty());
+        assertEquals(blocked, repo.getConfiguredFirewallBlockedPackagesSync());
+
+        prefs.setFirewallEnabled(true);
+        assertEquals(blocked, repo.getFirewallBlockedPackagesSync());
+
+        assertEquals(
+                context.getString(R.string.setting_firewall_apps_disabled_sub),
+                com.example.ui.SettingsUiHelper.formatFirewallBlockedAppsSummary(context, false, 2));
+        assertEquals(
+                context.getString(R.string.setting_firewall_apps_empty_sub),
+                com.example.ui.SettingsUiHelper.formatFirewallBlockedAppsSummary(context, true, 0));
+        assertEquals(
+                context.getString(R.string.setting_firewall_apps_count_sub, 2),
+                com.example.ui.SettingsUiHelper.formatFirewallBlockedAppsSummary(context, true, 2));
+
+        android.view.View row = new android.view.View(context);
+        android.widget.TextView sub = new android.widget.TextView(context);
+        prefs.setFirewallEnabled(false);
+        com.example.ui.SettingsUiHelper.updateFirewallBlockedAppsRow(context, prefs, repo, row, sub);
+        assertFalse(row.isEnabled());
+        assertFalse(row.isClickable());
+        assertEquals(0.42f, row.getAlpha(), 0.01f);
+
+        prefs.setFirewallEnabled(true);
+        com.example.ui.SettingsUiHelper.updateFirewallBlockedAppsRow(context, prefs, repo, row, sub);
+        assertTrue(row.isEnabled());
+        assertTrue(row.isClickable());
+        assertEquals(1.0f, row.getAlpha(), 0.01f);
+        assertEquals(context.getString(R.string.setting_firewall_apps_count_sub, 2), sub.getText().toString());
+
+        // Verify per-app toggle off keeps app in list while excluding it from active VPN blocking
+        java.util.Map<String, Boolean> entries = new java.util.LinkedHashMap<>();
+        entries.put("com.example.blocked1", Boolean.FALSE);
+        entries.put("com.example.blocked2", Boolean.TRUE);
+        java.util.concurrent.CountDownLatch entriesLatch = new java.util.concurrent.CountDownLatch(1);
+        repo.saveFirewallBlockedEntries(entries, entriesLatch::countDown);
+        assertTrue(entriesLatch.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        assertEquals(2, repo.getFirewallBlockedEntriesSync().size());
+        assertEquals(1, repo.getFirewallBlockedPackagesSync().size());
+        assertTrue(repo.getFirewallBlockedPackagesSync().contains("com.example.blocked2"));
+        assertFalse(repo.getFirewallBlockedPackagesSync().contains("com.example.blocked1"));
+
+        // Verify summary when all entries in list are paused
+        assertEquals(
+                context.getString(R.string.setting_firewall_apps_paused_sub, 2),
+                com.example.ui.SettingsUiHelper.formatFirewallBlockedAppsSummary(context, true, 0, 2));
+    }
 }

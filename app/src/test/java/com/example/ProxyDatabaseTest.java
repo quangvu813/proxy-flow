@@ -1,6 +1,7 @@
 package com.example;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -115,6 +116,77 @@ public class ProxyDatabaseTest {
         assertEquals(ProxyConfig.DnsMode.CLOUDFLARE, updated.getDnsMode());
 
         db.deleteProxy(id);
+        db.close();
+    }
+
+    @Test
+    public void pinnedProxies_persistAndSortToTopInOrder() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ProxyDatabaseHelper db = new ProxyDatabaseHelper(context);
+
+        ProxyConfig p1 = new ProxyConfig();
+        p1.setName("Node A");
+        p1.setHost("10.0.0.1");
+        p1.setPort(8080);
+        p1.setSortOrder(1);
+
+        ProxyConfig p2 = new ProxyConfig();
+        p2.setName("Node B");
+        p2.setHost("10.0.0.2");
+        p2.setPort(8080);
+        p2.setSortOrder(2);
+
+        ProxyConfig p3 = new ProxyConfig();
+        p3.setName("Node C");
+        p3.setHost("10.0.0.3");
+        p3.setPort(8080);
+        p3.setSortOrder(3);
+
+        long id1 = db.insertProxy(p1);
+        long id2 = db.insertProxy(p2);
+        long id3 = db.insertProxy(p3);
+
+        db.setProxyPinned(id3, true, 1000L);
+        db.setProxyPinned(id2, true, 2000L);
+
+        List<ProxyConfig> sorted = db.getAllProxies();
+        assertEquals(3, sorted.size());
+        assertEquals(id2, sorted.get(0).getId());
+        assertTrue(sorted.get(0).isPinned());
+        assertEquals(2000L, sorted.get(0).getPinnedAt());
+        assertEquals(id3, sorted.get(1).getId());
+        assertTrue(sorted.get(1).isPinned());
+        assertEquals(id1, sorted.get(2).getId());
+        assertFalse(sorted.get(2).isPinned());
+
+        List<ProxyConfig> enabledSorted = db.getEnabledProxies();
+        assertEquals(id2, enabledSorted.get(0).getId());
+        assertEquals(id3, enabledSorted.get(1).getId());
+        assertEquals(id1, enabledSorted.get(2).getId());
+
+        ProxyConfig copy = sorted.get(0).copy();
+        assertTrue(copy.isPinned());
+        assertEquals(2000L, copy.getPinnedAt());
+
+        ProxyConfig editedP3 = db.getProxyById(id3);
+        assertNotNull(editedP3);
+        editedP3.setName("Node C Updated");
+        db.updateProxy(editedP3);
+        ProxyConfig reloadedP3 = db.getProxyById(id3);
+        assertNotNull(reloadedP3);
+        assertTrue(reloadedP3.isPinned());
+        assertEquals(1000L, reloadedP3.getPinnedAt());
+
+        db.setProxyPinned(id2, false, 0L);
+        List<ProxyConfig> afterUnpin = db.getAllProxies();
+        assertEquals(id3, afterUnpin.get(0).getId());
+        assertEquals(id1, afterUnpin.get(1).getId());
+        assertEquals(id2, afterUnpin.get(2).getId());
+        assertFalse(afterUnpin.get(2).isPinned());
+
+        db.deleteProxy(id1);
+        db.deleteProxy(id2);
+        db.deleteProxy(id3);
         db.close();
     }
 }

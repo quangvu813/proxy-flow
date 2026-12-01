@@ -64,6 +64,7 @@ public class ProxyVpnService extends VpnService
     public static final String ACTION_REAPPLY_POLICIES = "com.example.action.REAPPLY_POLICIES";
     public static final String ACTION_UPDATE_VPN_TIMER = "com.example.action.UPDATE_VPN_TIMER";
     public static final String ACTION_UPDATE_NOTIFICATIONS = "com.example.action.UPDATE_NOTIFICATIONS";
+    public static final String ACTION_UPDATE_BATTERY_MODE = "com.example.action.UPDATE_BATTERY_MODE";
     public static final String EXTRA_PROXY_ID = "extra_proxy_id";
 
     private static final long FAILURE_LOG_THROTTLE_MS = 15_000L;
@@ -88,6 +89,7 @@ public class ProxyVpnService extends VpnService
     private ExecutorService healthProbeExecutor;
     private final ExecutorService serviceControlExecutor = Executors.newSingleThreadExecutor();
     private volatile ScheduledFuture<?> pendingNetworkLostFuture;
+    private volatile ScheduledFuture<?> exactTimerExpiryFuture;
 
     private final Set<Network> availableUnderlyingNetworks = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean isRunning = new AtomicBoolean(false);
@@ -96,7 +98,7 @@ public class ProxyVpnService extends VpnService
     private final AtomicBoolean healthProbeInFlight = new AtomicBoolean(false);
     private final AtomicInteger consecutiveUpstreamFailures = new AtomicInteger(0);
     private final AtomicInteger healthProbeFailures = new AtomicInteger(0);
-    private final AtomicInteger telemetryTickCounter = new AtomicInteger(0);
+    private final AtomicLong lastHealthCheckMs = new AtomicLong(0L);
     private final AtomicLong lastFailureLogMs = new AtomicLong(0L);
     private final AtomicLong lastUpstreamSuccessMs = new AtomicLong(0L);
     private final Map<String, Long> recentTrafficDedupeMs = new ConcurrentHashMap<>();
@@ -105,6 +107,7 @@ public class ProxyVpnService extends VpnService
     private volatile long vpnTimerDeadlineMs = 0L;
     private volatile int activeVpnTimerMinutes = SettingsPreferences.VPN_TIMER_ALWAYS;
     private volatile ProxyConfig activeProxy = null;
+    private volatile SettingsPreferences.BatteryMode batteryModeSnapshot = SettingsPreferences.BatteryMode.BALANCE;
     private volatile boolean firewallEnabledSnapshot = false;
     private volatile List<FirewallRule> activeFirewallRulesSnapshot = java.util.Collections.emptyList();
     private volatile boolean privateRoutingEnabledSnapshot = false;
@@ -161,6 +164,12 @@ public class ProxyVpnService extends VpnService
         context.startService(intent);
     }
 
+    public static void updateBatteryMode(Context context) {
+        Intent intent = new Intent(context, ProxyVpnService.class);
+        intent.setAction(ACTION_UPDATE_BATTERY_MODE);
+        context.startService(intent);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -205,6 +214,7 @@ public class ProxyVpnService extends VpnService
         if (ACTION_UPDATE_VPN_TIMER.equals(action)) {
             if (isRunning.get()) {
                 applyConfiguredVpnTimer(System.currentTimeMillis(), true);
+                scheduleExactTimerExpiryIfNeeded();
                 updateNotification();
             }
             return START_STICKY;
@@ -213,6 +223,21 @@ public class ProxyVpnService extends VpnService
         if (ACTION_UPDATE_NOTIFICATIONS.equals(action)) {
             if (isRunning.get()) {
                 updateNotification();
+            }
+            return START_STICKY;
+        }
+
+        if (ACTION_UPDATE_BATTERY_MODE.equals(action)) {
+            batteryModeSnapshot = settingsPreferences != null
+                    ? settingsPreferences.getBatteryMode()
+                    : SettingsPreferences.BatteryMode.BALANCE;
+            recentTrafficDedupeMs.clear();
+            if (isRunning.get()) {
+                startTelemetryTicker();
+                if (!switchingProxy.get()) {
+                    publishStatus(ConnectionStatus.State.CONNECTED, "");
+                    updateNotification();
+                }
             }
             return START_STICKY;
         }
@@ -255,7 +280,7 @@ public class ProxyVpnService extends VpnService
         stopping.set(false);
         consecutiveUpstreamFailures.set(0);
         healthProbeFailures.set(0);
-        telemetryTickCounter.set(0);
+        lastHealthCheckMs.set(System.currentTimeMillis());
         lastUpstreamSuccessMs.set(System.currentTimeMillis());
 
         runtimeManager.postStatus(new ConnectionStatus(
@@ -418,7 +443,9 @@ public class ProxyVpnService extends VpnService
                 while (isRunning.get() && tunInterface != null) {
                     int read = fis.read(packet);
                     if (read < 0) break;
-                    inspectTunPacket(packet, read);
+                    if (batteryModeSnapshot.shouldInspectTunPackets()) {
+                        inspectTunPacket(packet, read);
+                    }
                 }
             } catch (IOException ignored) {
             }
@@ -431,29 +458,58 @@ public class ProxyVpnService extends VpnService
         stopScheduler();
         scheduler = Executors.newSingleThreadScheduledExecutor();
         healthProbeExecutor = Executors.newSingleThreadExecutor();
+        int intervalSec = Math.max(1, batteryModeSnapshot.getTelemetryPublishIntervalSeconds());
         scheduler.scheduleWithFixedDelay(() -> {
             if (!isRunning.get()) return;
             try {
-                long deadline = vpnTimerDeadlineMs;
-                if (deadline > 0L && System.currentTimeMillis() >= deadline) {
-                    int minutes = activeVpnTimerMinutes;
-                    String durationLabel = formatTimerMinutes(minutes);
-                    ProxyNotificationManager.notifyTimerExpired(this, durationLabel);
-                    stopTunnelAndService("",
-                            ProxyLogFormatter.getString(this, R.string.log_vpn_timer_expired, durationLabel), false);
+                if (checkAndHandleTimerExpiration()) {
                     return;
                 }
                 if (!switchingProxy.get()) {
                     publishStatus(ConnectionStatus.State.CONNECTED, "");
                     updateNotification();
                 }
-                int tick = telemetryTickCounter.incrementAndGet();
-                if (tick % HEALTH_CHECK_INTERVAL_SECONDS == 0 && isAutoStopEnabled()) {
+                long now = System.currentTimeMillis();
+                if (isAutoStopEnabled() && (now - lastHealthCheckMs.get()) >= HEALTH_CHECK_INTERVAL_SECONDS * 1000L) {
+                    lastHealthCheckMs.set(now);
                     runDisconnectHealthCheck();
                 }
             } catch (Exception ignored) {
             }
-        }, 1, 1, TimeUnit.SECONDS);
+        }, intervalSec, intervalSec, TimeUnit.SECONDS);
+        scheduleExactTimerExpiryIfNeeded();
+    }
+
+    private boolean checkAndHandleTimerExpiration() {
+        long deadline = vpnTimerDeadlineMs;
+        if (deadline > 0L && System.currentTimeMillis() >= deadline) {
+            int minutes = activeVpnTimerMinutes;
+            String durationLabel = formatTimerMinutes(minutes);
+            ProxyNotificationManager.notifyTimerExpired(this, durationLabel);
+            stopTunnelAndService("",
+                    ProxyLogFormatter.getString(this, R.string.log_vpn_timer_expired, durationLabel), false);
+            return true;
+        }
+        return false;
+    }
+
+    private void scheduleExactTimerExpiryIfNeeded() {
+        ScheduledFuture<?> prev = exactTimerExpiryFuture;
+        if (prev != null) {
+            prev.cancel(false);
+            exactTimerExpiryFuture = null;
+        }
+        ScheduledExecutorService exec = scheduler;
+        long deadline = vpnTimerDeadlineMs;
+        if (exec == null || exec.isShutdown() || deadline <= 0L || !isRunning.get()) {
+            return;
+        }
+        long delayMs = Math.max(0L, deadline - System.currentTimeMillis());
+        exactTimerExpiryFuture = exec.schedule(() -> {
+            if (isRunning.get()) {
+                checkAndHandleTimerExpiration();
+            }
+        }, delayMs, TimeUnit.MILLISECONDS);
     }
 
     private void switchToSpecificProxyAsync(long targetId) {
@@ -550,6 +606,9 @@ public class ProxyVpnService extends VpnService
     }
 
     private void refreshPolicySnapshots() {
+        batteryModeSnapshot = settingsPreferences != null
+                ? settingsPreferences.getBatteryMode()
+                : SettingsPreferences.BatteryMode.BALANCE;
         firewallEnabledSnapshot = settingsPreferences != null && settingsPreferences.isFirewallEnabled();
         activeFirewallRulesSnapshot = repository != null
                 ? repository.getFirewallRulesSync()
@@ -831,6 +890,11 @@ public class ProxyVpnService extends VpnService
 
     private void stopScheduler() {
         cancelPendingNetworkLostStop();
+        ScheduledFuture<?> timerFuture = exactTimerExpiryFuture;
+        if (timerFuture != null) {
+            timerFuture.cancel(false);
+            exactTimerExpiryFuture = null;
+        }
         if (scheduler != null) {
             scheduler.shutdownNow();
             scheduler = null;
@@ -845,6 +909,7 @@ public class ProxyVpnService extends VpnService
     @Override
     public LocalProxyServer.PolicyResult checkRequest(Socket clientSocket, String targetHost, int targetPort) {
         if (!privateRoutingEnabledSnapshot
+                && targetHost != null && !targetHost.isEmpty()
                 && PrivateNetworkMatcher.isPrivateOrConfiguredTarget(targetHost, privateRoutingRangesSnapshot)) {
             return LocalProxyServer.PolicyResult.BLOCK_PRIVATE_ROUTING_DISABLED;
         }
@@ -868,10 +933,13 @@ public class ProxyVpnService extends VpnService
                     String callerPkg = (callerPackages != null && callerPackages.length > 0)
                             ? callerPackages[0]
                             : "";
+                    String displayTarget = (targetHost != null && !targetHost.isEmpty())
+                            ? (targetHost + ":" + targetPort)
+                            : "*";
                     logFirewallBlock(
                             !callerPkg.isEmpty() ? callerPkg : fwRule.getName(),
                             callerPkg,
-                            targetHost + ":" + targetPort);
+                            displayTarget);
                     return LocalProxyServer.PolicyResult.BLOCK_FIREWALL;
                 }
             }
@@ -891,8 +959,10 @@ public class ProxyVpnService extends VpnService
     @Override
     public void onDnsDomainRequested(String callerPackage, String domain) {
         if (repository == null || domain == null || domain.isEmpty()) return;
+        SettingsPreferences.BatteryMode mode = batteryModeSnapshot;
+        if (!mode.shouldLogVerboseTraffic()) return;
         String key = "DNS|" + domain.toLowerCase(Locale.ROOT);
-        if (shouldEmitDeduplicated(key, 1500L)) {
+        if (shouldEmitDeduplicated(key, mode.getDnsLogDedupeMs())) {
             String pkg = (callerPackage != null && !callerPackage.isEmpty()) ? callerPackage : getPackageName();
             repository.addLog(
                     ProxyLogEntry.Level.INFO,
@@ -906,6 +976,10 @@ public class ProxyVpnService extends VpnService
     @Override
     public void onSendStarted(String callerPackage, String methodTag, String target, ProxyConfig proxy) {
         if (repository == null || target == null || target.isEmpty() || proxy == null) return;
+        SettingsPreferences.BatteryMode mode = batteryModeSnapshot;
+        if (!mode.shouldLogVerboseTraffic()) return;
+        long dedupeMs = mode.getTrafficLogDedupeMs();
+        if (dedupeMs > 0L && !shouldEmitDeduplicated("SEND|" + target, dedupeMs)) return;
         String pkg = (callerPackage != null && !callerPackage.isEmpty()) ? callerPackage : getPackageName();
         String route = proxy.getSchemePrefix() + proxy.getAddressDisplay();
         repository.addLog(
@@ -919,6 +993,10 @@ public class ProxyVpnService extends VpnService
     @Override
     public void onTunnelEstablished(String callerPackage, String methodTag, String target, long handshakeMs) {
         if (repository == null || target == null || target.isEmpty()) return;
+        SettingsPreferences.BatteryMode mode = batteryModeSnapshot;
+        if (!mode.shouldLogVerboseTraffic()) return;
+        long dedupeMs = mode.getTrafficLogDedupeMs();
+        if (dedupeMs > 0L && !shouldEmitDeduplicated("TUNNEL|" + target, dedupeMs)) return;
         String pkg = (callerPackage != null && !callerPackage.isEmpty()) ? callerPackage : getPackageName();
         repository.addLog(
                 ProxyLogEntry.Level.SUCCESS,
@@ -932,6 +1010,10 @@ public class ProxyVpnService extends VpnService
     public void onTransferCompleted(String callerPackage, String target,
                                     long sentBytes, long recvBytes, long durationMs) {
         if (repository == null || target == null || target.isEmpty()) return;
+        SettingsPreferences.BatteryMode mode = batteryModeSnapshot;
+        if (!mode.shouldLogVerboseTraffic()) return;
+        long dedupeMs = mode.getTrafficLogDedupeMs();
+        if (dedupeMs > 0L && !shouldEmitDeduplicated("DONE|" + target, dedupeMs)) return;
         String pkg = (callerPackage != null && !callerPackage.isEmpty()) ? callerPackage : getPackageName();
         repository.addLog(
                 ProxyLogEntry.Level.SUCCESS,
@@ -970,6 +1052,10 @@ public class ProxyVpnService extends VpnService
     }
 
     private void inspectTunPacket(byte[] packet, int length) {
+        SettingsPreferences.BatteryMode mode = batteryModeSnapshot;
+        if (!mode.shouldInspectTunPackets()) {
+            return;
+        }
         TunPacketParser.ParsedPacket parsed = TunPacketParser.parse(packet, length);
         if (parsed == null || repository == null) {
             return;
@@ -982,7 +1068,7 @@ public class ProxyVpnService extends VpnService
             case DNS_QUERY: {
                 String domain = parsed.getDnsDomain();
                 String key = "DNS|" + domain.toLowerCase(Locale.ROOT);
-                if (shouldEmitDeduplicated(key, 1500L)) {
+                if (shouldEmitDeduplicated(key, mode.getDnsLogDedupeMs())) {
                     repository.addLog(
                             ProxyLogEntry.Level.INFO,
                             ProxyLogFormatter.getString(this, R.string.log_dns_query,
@@ -995,7 +1081,7 @@ public class ProxyVpnService extends VpnService
             }
             case TCP_SYN: {
                 String target = parsed.getDstIp() + ":" + parsed.getDstPort();
-                if (shouldEmitDeduplicated("TCP|" + pkg + "|" + target, 1500L)) {
+                if (shouldEmitDeduplicated("TCP|" + pkg + "|" + target, mode.getTcpLogDedupeMs())) {
                     repository.addLog(
                             ProxyLogEntry.Level.INFO,
                             ProxyLogFormatter.getString(this, R.string.log_traffic_tcp_syn, target),
@@ -1007,7 +1093,7 @@ public class ProxyVpnService extends VpnService
             }
             case UDP_PACKET: {
                 String target = parsed.getDstIp() + ":" + parsed.getDstPort();
-                if (shouldEmitDeduplicated("UDP|" + pkg + "|" + target, 3000L)) {
+                if (shouldEmitDeduplicated("UDP|" + pkg + "|" + target, mode.getUdpLogDedupeMs())) {
                     repository.addLog(
                             ProxyLogEntry.Level.INFO,
                             ProxyLogFormatter.getString(this, R.string.log_traffic_udp_packet,

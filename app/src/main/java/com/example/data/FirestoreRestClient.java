@@ -270,11 +270,31 @@ public final class FirestoreRestClient {
             @Nullable Boolean requireExists,
             @NonNull Map<String, Object> fields,
             @NonNull Collection<String> serverTimestampFields) throws Exception {
+        commitDocument(
+                context,
+                user,
+                relativeDocPath,
+                requireExists,
+                !Boolean.FALSE.equals(requireExists),
+                fields,
+                serverTimestampFields
+        );
+    }
+
+    public static void commitDocument(
+            @NonNull Context context,
+            @NonNull FirebaseUser user,
+            @NonNull String relativeDocPath,
+            @Nullable Boolean requireExists,
+            boolean includeUpdateMask,
+            @NonNull Map<String, Object> fields,
+            @NonNull Collection<String> serverTimestampFields) throws Exception {
         FirebaseTarget target = resolveTarget(context);
         String url = target.documentsBaseUrl() + ":commit";
         JSONObject body = buildCommitPayload(
                 target.documentResourceName(relativeDocPath),
                 requireExists,
+                includeUpdateMask,
                 fields,
                 serverTimestampFields
         );
@@ -289,6 +309,23 @@ public final class FirestoreRestClient {
     public static JSONObject buildCommitPayload(
             @NonNull String documentResourceName,
             @Nullable Boolean requireExists,
+            @NonNull Map<String, Object> fields,
+            @NonNull Collection<String> serverTimestampFields) throws JSONException {
+        return buildCommitPayload(
+                documentResourceName,
+                requireExists,
+                !Boolean.FALSE.equals(requireExists),
+                fields,
+                serverTimestampFields
+        );
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static JSONObject buildCommitPayload(
+            @NonNull String documentResourceName,
+            @Nullable Boolean requireExists,
+            boolean includeUpdateMask,
             @NonNull Map<String, Object> fields,
             @NonNull Collection<String> serverTimestampFields) throws JSONException {
         JSONObject fieldsJson = new JSONObject();
@@ -314,7 +351,7 @@ public final class FirestoreRestClient {
         JSONObject writeObj = new JSONObject();
         writeObj.put("update", updateObj);
 
-        if (!Boolean.FALSE.equals(requireExists)) {
+        if (includeUpdateMask) {
             JSONObject maskObj = new JSONObject();
             JSONArray pathArr = new JSONArray();
             for (String path : maskPaths) {

@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (البرتغالية)</string>
     <string name="lang_system">اتباع لغة النظام</string>
     <string name="setting_auto_stop_title">إيقاف تلقائي</string>
-    <string name="setting_auto_stop_subtitle">إيقاف الخدمة تلقائياً عند انقطاع الاتصال</string>
+    <string name="setting_auto_stop_subtitle">الإيقاف تلقائياً عند انقطاع اتصال البروكسي</string>
     <string name="settings_group_appearance">المظهر</string>
     <string name="settings_group_proxy">البروكسي</string>
     <string name="setting_theme_label">المظهر</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">جدار الحماية</string>
     <string name="setting_firewall_enable_title">تفعيل جدار الحماية</string>
     <string name="setting_firewall_enable_subtitle">حظر تطبيقات معينة من الوصول إلى الإنترنت</string>
+    <string name="setting_firewall_enable_subtitle_count">حظر تطبيقات معينة من الوصول إلى الإنترنت (تم حظر %1$d تطبيقات)</string>
+    <string name="firewall_selected_apps_count">تم تحديد %1$d تطبيقات لحظر الإنترنت</string>
+    <string name="msg_firewall_apps_saved">تم حفظ إعدادات جدار الحماية</string>
+    <string name="badge_firewall_blocked">محظور</string>
+    <string name="setting_firewall_blocked_apps_title">قائمة التطبيقات المحظورة عن الإنترنت</string>
+    <string name="setting_firewall_apps_disabled_sub">فعّل جدار الحماية لإضافة تطبيقات إلى قائمة الحظر</string>
+    <string name="setting_firewall_apps_empty_sub">لا توجد تطبيقات • انقر لإضافة تطبيقات</string>
+    <string name="setting_firewall_apps_count_sub">حظر الإنترنت عن %1$d تطبيقات</string>
+    <string name="setting_firewall_apps_paused_sub">%1$d تطبيقات في القائمة (متوقفة مؤقتاً)</string>
+    <string name="firewall_apps_summary_header">يتم حظر %1$d / %2$d تطبيقات في القائمة</string>
+    <string name="empty_firewall_blocked_apps">لا توجد تطبيقات في قائمة الحظر.\nانقر \"إضافة تطبيق\" أدناه للإضافة.</string>
+    <string name="action_add_firewall_app">إضافة تطبيق</string>
+    <string name="action_remove_blocked_app">إزالة من قائمة الحظر</string>
+    <string name="status_firewall_app_blocking">حظر الإنترنت نشط</string>
+    <string name="status_firewall_app_paused">متوقف مؤقتاً</string>
+    <string name="msg_firewall_apps_added">تمت إضافة %1$d تطبيقات إلى قائمة الحظر</string>
+    <string name="msg_firewall_app_removed">تمت إزالة %1$s من قائمة الحظر</string>
     <string name="setting_firewall_rules_title">قواعد جدار الحماية</string>
     <string name="setting_firewall_rules_default_sub">إعداد القاعدة 1</string>
     <string name="setting_firewall_rules_summary_single">إعداد %1$s</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">لا توجد قواعد لجدار الحماية.\nانقر \"إضافة قاعدة\" لإنشاء واحدة.</string>
     <string name="title_pick_blocked_apps">تحديد التطبيقات المحظورة</string>
     <string name="action_done">تم</string>
-    <string name="log_firewall_toggled_on">تم تفعيل جدار الحماية (%1$d قواعد نشطة)</string>
+    <string name="log_firewall_toggled_on">تم تفعيل جدار الحماية (تم حظر %1$d تطبيقات)</string>
     <string name="log_firewall_toggled_off">تم إيقاف جدار الحماية</string>
     <string name="log_firewall_blocked_request">منع جدار الحماية %1$s من الوصول إلى %2$s</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">إذن الإشعارات مطلوب لعرض حالة VPN والعد التنازلي والتنبيهات.</string>
     <string name="action_grant_permission">سماح</string>
     <string name="msg_notif_permission_denied">تم رفض إذن الإشعارات</string>
-    <string name="action_test_notification">إرسال إشعار تجريبي</string>
-    <string name="msg_test_notification_sent">تم إرسال الإشعار التجريبي</string>
-    <string name="notif_test_title">إشعار تجريبي من TopProxy</string>
-    <string name="notif_test_body">تعمل الإشعارات وتنبيهات مؤقت VPN بشكل سليم.</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">تسجيل الدخول</string>
@@ -522,4 +535,76 @@
     <string name="msg_proxy_selected">تم اختيار البروكسي: %1$s</string>
     <string name="msg_empty_proxy_picker">لا توجد بروكسيات محفوظة بعد. أضف بروكسي لبدء الاتصال.</string>
     <string name="cd_select_active_proxy">اختيار أو تبديل البروكسي النشط</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">توفير البطارية</string>
+    <string name="setting_battery_mode_title">اختر الوضع</string>
+    <string name="setting_battery_desc_title">وصف توفير البطارية</string>
+    <string name="setting_battery_desc_subtitle">يحسن السجلات وقياس سرعة الإرسال/الاستقبال وتحديث الحالة فقط دون التأثير على سرعة الإنترنت (الافتراضي: Balance).</string>
+    <string name="title_battery_mode_dialog">اختر وضع توفير البطارية</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance (افتراضي)</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">قياس السرعة كل ثانية وسجلات DNS والاتصال الكاملة. أقصى سرعة إنترنت.</string>
+    <string name="battery_mode_balance_desc">قياس السرعة كل ثانيتين وتقليل السجلات المكررة. توازن بين البطارية وسرعة الإنترنت الكاملة.</string>
+    <string name="battery_mode_saver_desc">قياس السرعة كل 5 ثوانٍ والاحتفاظ بالسجلات الأساسية فقط لتوفير البطارية دون إبطاء الإنترنت.</string>
+    <string name="battery_mode_perform_summary">Perform • قياس كل 1ث وسجلات كاملة</string>
+    <string name="battery_mode_balance_summary">Balance (افتراضي) • سجلات متوازنة وقياس كل 2ث</string>
+    <string name="battery_mode_saver_summary">Saver Battery • قياس كل 5ث وسجلات أساسية</string>
+    <string name="desc_battery_saver_dialog">يقوم توفير البطارية بتحسين تكرار السجلات وفحص الحزم وقياس سرعة الإرسال/الاستقبال فقط.\n\nتبقى سرعة الإنترنت والبروكسي بأعلى أولوية دائماً في الأوضاع الثلاثة (الافتراضي Balance):\n\n• Perform: قياس كل ثانية مع سجلات مفصلة.\n• Balance (افتراضي): قياس كل ثانيتين وتقليل السجلات المكررة.\n• Saver Battery: قياس كل 5 ثوانٍ مع سجلات الاتصال والأخطاء فقط.</string>
+    <string name="msg_battery_mode_saved">تم اختيار وضع توفير البطارية: %1$s</string>
+    <string name="log_battery_mode_changed">تم تغيير وضع توفير البطارية إلى %1$s</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">إعدادات متقدمة</string>
+    <string name="setting_notif_advanced_subtitle">افتح إعدادات إشعارات النظام لهذا التطبيق مباشرة</string>
+    <string name="desc_vpn_timer_dialog">اختر المدة قبل فصل VPN تلقائياً، أو أدخل مدة مخصصة.</string>
+    <string name="action_go_to_advanced_settings">الانتقال إلى الإعدادات المتقدمة</string>
+    <string name="msg_cannot_open_system_settings">تعذّر فتح إعدادات النظام على هذا الجهاز</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">تثبيت البروكسي في الأعلى</string>
+    <string name="desc_unpin_proxy">إلغاء تثبيت البروكسي</string>
+    <string name="badge_pinned_proxy">مثبّت</string>
+    <string name="filter_pinned">المثبّتة</string>
+    <string name="msg_proxy_pinned">تم تثبيت %1$s في أعلى القائمة</string>
+    <string name="msg_proxy_unpinned">تم إلغاء تثبيت %1$s</string>
+
+    <!-- Realtime Database Proxy Backup -->
+    <string name="action_sync_across_devices">حفظ قائمة البروكسي الحالية في السحابة</string>
+    <string name="action_syncing_devices">جارٍ الحفظ في السحابة…</string>
+    <string name="label_last_sync_at">آخر حفظ في السحابة: %1$s</string>
+    <string name="label_never_synced">لم يتم حفظ قائمة البروكسي في السحابة بعد</string>
+    <string name="msg_sync_success">تم حفظ %1$d بروكسي في القائمة</string>
+    <string name="msg_sync_failed">فشل حفظ قائمة البروكسي: %1$s</string>
+    <string name="msg_sync_requires_login">يرجى تسجيل الدخول بحساب Google لحفظ قائمة البروكسي في السحابة</string>
+    <string name="log_cloud_sync_done">تم حفظ %1$d بروكسي في القائمة</string>
+    <string name="msg_rtdb_not_found">لم يتم العثور على قاعدة بيانات Realtime Database في Firebase Console</string>
+    <string name="title_confirm_save_cloud_proxies">حفظ قائمة البروكسي في السحابة</string>
+    <string name="msg_confirm_save_cloud_proxies">هل تريد حفظ جميع البروكسيات الحالية في السحابة؟ سيتم استبدال القائمة القديمة بالقائمة الحالية. هل تريد الحفظ؟</string>
+    <string name="action_yes">نعم</string>
+    <string name="action_no">لا</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">السحابة</string>
+    <string name="action_filter">تصفية</string>
+    <string name="action_filter_active">تصفية (%1$d)</string>
+    <string name="desc_status_filter_button">تصفية البروكسي حسب الحالة</string>
+    <string name="title_filter_proxy_status">تصفية حسب حالة البروكسي</string>
+    <string name="desc_filter_proxy_status">اختر حالة أو أكثر للتصفية، أو اضغط مسح التصفية لعرض الكل.</string>
+    <string name="filter_status_active">نشط</string>
+    <string name="filter_status_error">بروكسي به خطأ</string>
+    <string name="filter_status_unverified">غير مُتحقّق</string>
+    <string name="action_clear_filter">مسح التصفية</string>
+    <string name="action_apply_filter">تطبيق</string>
+    <string name="msg_cloud_proxies_loading">جارٍ تحميل قائمة البروكسي من السحابة...</string>
+    <string name="msg_cloud_proxies_count">السحابة: %1$d بروكسي</string>
+    <string name="msg_cloud_proxies_empty">لا توجد بروكسيات محفوظة في السحابة بعد</string>
+    <string name="msg_cloud_proxies_requires_login">سجّل الدخول بحساب Google لتحميل البروكسيات من السحابة</string>
+    <string name="action_cloud_save_local">حفظ محلياً</string>
+    <string name="action_sign_in">تسجيل الدخول</string>
+    <string name="action_refresh">تحديث</string>
+    <string name="msg_cloud_imported_count">تم حفظ %1$d بروكسي من السحابة محلياً</string>
+    <string name="msg_cloud_all_already_local">جميع بروكسيات السحابة موجودة بالفعل في قائمتك</string>
+    <string name="msg_cloud_proxy_deleted">تمت إزالة البروكسي من قائمة السحابة</string>
 </resources>

@@ -19,20 +19,8 @@ const emulatorPort = parseInt(emulatorPortStr, 10);
 function validUserSummary(uid, ts) {
   return {
     userId: uid,
-    displayName: "TopProxy User",
-    email: `${uid}@example.com`,
     proxyCount: 3,
-    workingProxyCount: 2,
-    firewallEnabled: true,
-    privateRoutingEnabled: false,
-    themeMode: "SYSTEM_TIME",
-    languageTag: "vi",
-    lastDeviceModel: "Pixel 8",
-    appVersion: "3.6",
-    syncCount: 1,
-    createdAt: ts,
     updatedAt: ts,
-    lastSyncAt: ts,
   };
 }
 
@@ -48,39 +36,8 @@ function validProxyPayload(ts) {
     dnsMode: "CLOUDFLARE",
     customDns: "",
     enabled: true,
-    latencyMs: 48,
-    exitIp: "103.10.10.5",
-    country: "SG",
     sortOrder: 0,
-    createdAt: ts,
     updatedAt: ts,
-  };
-}
-
-function validPrefsPayload(ts) {
-  return {
-    themeMode: "DARK",
-    languageTag: "vi",
-    autoStopOnDisconnect: true,
-    vpnTimerMinutes: 60,
-    firewallEnabled: false,
-    privateRoutingEnabled: true,
-    privateRoutingRanges: "192.168.1.0/24",
-    createdAt: ts,
-    updatedAt: ts,
-  };
-}
-
-function validSyncEventPayload(uid, ts) {
-  return {
-    userId: uid,
-    userLabel: "TopProxy User",
-    deviceModel: "Pixel 8",
-    uploadedProxies: 2,
-    downloadedProxies: 1,
-    totalProxies: 3,
-    appVersion: "3.6",
-    createdAt: ts,
   };
 }
 
@@ -108,7 +65,7 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated users cannot read or write any collection including roles and app_config", async () => {
+test("Unauthenticated users cannot read or write any collection including roles, sync_events, and app_config", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const ts = new Date(Date.now() - 2000);
 
@@ -117,17 +74,15 @@ test("Unauthenticated users cannot read or write any collection including roles 
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).set(validUserSummary(ALICE_UID, ts)));
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("proxies").get());
   await assertFails(unauthDb.collection("sync_events").get());
-  await assertFails(unauthDb.collection("sync_events").doc("evt_1").set(validSyncEventPayload(ALICE_UID, ts)));
+  await assertFails(unauthDb.collection("sync_events").doc("evt_1").set({ userId: ALICE_UID, createdAt: ts }));
   await assertFails(unauthDb.collection("roles").get());
   await assertFails(unauthDb.collection("roles").doc(ALICE_UID).get());
-  await assertFails(
-    unauthDb.collection("roles").doc(ALICE_UID).set({ role: "admin", active: true })
-  );
+  await assertFails(unauthDb.collection("roles").doc(ALICE_UID).set({ role: "admin", active: true }));
   await assertFails(unauthDb.collection("app_config").doc("ads").get());
   await assertFails(unauthDb.collection("app_config").doc("ads").set({ ads_enabled: false }));
 });
 
-test("Authenticated user can sync own data and read app_config/ads, but cannot read/write roles or write app_config", async () => {
+test("Authenticated user can sync minimal proxy data only, cannot write sync_events or bloated user fields", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection("app_config").doc("ads").set({ ads_enabled: true });
@@ -152,27 +107,95 @@ test("Authenticated user can sync own data and read app_config/ads, but cannot r
   await assertFails(aliceDb.collection("roles").doc(ALICE_UID).update({ role: "admin", active: true }));
   await assertFails(aliceDb.collection("roles").doc(ALICE_UID).delete());
 
-  // Own sync collections work normally
+  // Own minimal /users/{uid} and /users/{uid}/proxies/{proxyKey} work normally
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set(validUserSummary(ALICE_UID, created))
   );
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
       proxyCount: 5,
-      syncCount: 2,
       updatedAt: updated,
-      lastSyncAt: updated,
     })
   );
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("proxies").doc("proxy_1").set(validProxyPayload(created))
   );
+
+  // Bloated user/proxy telemetry or ghost fields are rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      proxyCount: 5,
+      syncCount: 2,
+      lastDeviceModel: "Pixel 8",
+      updatedAt: updated,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("proxies").doc("proxy_2").set({
+      ...validProxyPayload(updated),
+      latencyMs: 42,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("sync_state").doc("preferences").set({
+      themeMode: "DARK",
+      languageTag: "vi",
+    })
+  );
+
+  // sync_events is completely blocked
+  await assertFails(
+    aliceDb.collection("sync_events").doc("evt_alice_1").set({
+      userId: ALICE_UID,
+      uploadedProxies: 1,
+      createdAt: updated,
+    })
+  );
+  await assertFails(aliceDb.collection("sync_events").where("userId", "==", ALICE_UID).get());
+});
+
+test("Authenticated user can replace legacy bloated user/proxy documents with minimal schema", async () => {
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Legacy Alice",
+      email: "alice@example.com",
+      proxyCount: 1,
+      workingProxyCount: 1,
+      lastDeviceModel: "Pixel 7",
+      appVersion: "3.5",
+      syncCount: 4,
+      createdAt: created,
+      updatedAt: created,
+      lastSyncAt: created,
+    });
+    await db.collection("users").doc(ALICE_UID).collection("proxies").doc("legacy_proxy").set({
+      ...validProxyPayload(created),
+      latencyMs: 55,
+      exitIp: "1.2.3.4",
+      country: "SG",
+      createdAt: created,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("sync_state").doc("preferences").set(validPrefsPayload(created))
+    aliceDb.collection("users").doc(ALICE_UID).set(validUserSummary(ALICE_UID, updated))
   );
   await assertSucceeds(
-    aliceDb.collection("sync_events").doc("evt_alice_1").set(validSyncEventPayload(ALICE_UID, updated))
+    aliceDb.collection("users").doc(ALICE_UID).collection("proxies").doc("legacy_proxy").set(validProxyPayload(updated))
   );
+
+  // Cross-user access remains denied
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("proxies").get());
 });
 
 test("Inactive admin (active: false) is denied roles read, dashboard collections, and app_config/ads writes", async () => {
@@ -196,12 +219,11 @@ test("Inactive admin (active: false) is denied roles read, dashboard collections
   await assertFails(inactiveAdminDb.collection("app_config").doc("ads").update({ ads_enabled: false }));
 });
 
-test("Active admin (role: 'admin', active: true) can toggle app_config/ads and read roles/stats, while roles write remains denied", async () => {
+test("Active admin (role: 'admin', active: true) can toggle app_config/ads and read roles/users, while sync_events and roles write remain denied", async () => {
   const created = new Date(Date.now() - 10000);
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection("users").doc(ALICE_UID).set(validUserSummary(ALICE_UID, created));
-    await db.collection("sync_events").doc("evt_1").set(validSyncEventPayload(ALICE_UID, created));
     await db.collection("roles").doc(RBAC_ADMIN_UID).set({
       role: "admin",
       active: true,
@@ -212,9 +234,7 @@ test("Active admin (role: 'admin', active: true) can toggle app_config/ads and r
   await assertSucceeds(adminDb.collection("roles").doc(RBAC_ADMIN_UID).get());
   await assertSucceeds(adminDb.collection("roles").get());
   await assertSucceeds(adminDb.collection("users").get());
-  await assertSucceeds(
-    adminDb.collection("sync_events").orderBy("createdAt", "desc").limit(30).get()
-  );
+  await assertFails(adminDb.collection("sync_events").get());
 
   // Admin cannot modify /roles/{uid} from client (managed strictly on Firebase Console / Admin SDK)
   await assertFails(adminDb.collection("roles").doc(ALICE_UID).set({ role: "admin", active: true }));

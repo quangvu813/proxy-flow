@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +33,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * concurrent proxy connectivity testing, and reactive LiveData streams.
  */
 public class ProxyRepository {
+
+    private static final String KEY_FIREWALL_BLOCKED_ENTRIES = "firewall_blocked_entries";
 
     private static volatile ProxyRepository instance;
 
@@ -181,6 +185,147 @@ public class ProxyRepository {
         return blocked;
     }
 
+    /**
+     * Returns all packages configured to be blocked by the firewall regardless of whether
+     * the master firewall switch is currently enabled, consolidating legacy rules.
+     */
+    public Set<String> getConfiguredFirewallBlockedPackagesSync() {
+        if (dbHelper.hasSetting(KEY_FIREWALL_BLOCKED_ENTRIES)) {
+            Set<String> active = new LinkedHashSet<>();
+            for (Map.Entry<String, Boolean> entry : getFirewallBlockedEntriesSync().entrySet()) {
+                if (Boolean.TRUE.equals(entry.getValue())) {
+                    active.add(entry.getKey());
+                }
+            }
+            return active;
+        }
+        List<FirewallRule> rules = dbHelper.getAllFirewallRules();
+        Set<String> enabledBlocked = new LinkedHashSet<>();
+        Set<String> allBlocked = new LinkedHashSet<>();
+        for (FirewallRule rule : rules) {
+            allBlocked.addAll(rule.getBlockedPackages());
+            if (rule.isEnabled()) {
+                enabledBlocked.addAll(rule.getBlockedPackages());
+            }
+        }
+        return !enabledBlocked.isEmpty() ? enabledBlocked : allBlocked;
+    }
+
+    /**
+     * Returns the full ordered map of blocked-list entries (packageName -> enabled).
+     * Disabled entries stay visible in the Blocked Apps screen so users can toggle them back on.
+     */
+    public Map<String, Boolean> getFirewallBlockedEntriesSync() {
+        Map<String, Boolean> entries = new LinkedHashMap<>();
+        if (dbHelper.hasSetting(KEY_FIREWALL_BLOCKED_ENTRIES)) {
+            String raw = dbHelper.getSetting(KEY_FIREWALL_BLOCKED_ENTRIES, "");
+            if (raw != null && !raw.trim().isEmpty()) {
+                String[] parts = raw.split(",");
+                for (String part : parts) {
+                    String trimmed = part != null ? part.trim() : "";
+                    if (trimmed.isEmpty()) continue;
+                    int sep = trimmed.lastIndexOf(':');
+                    if (sep > 0 && sep < trimmed.length() - 1) {
+                        String pkg = trimmed.substring(0, sep).trim();
+                        boolean enabled = !"0".equals(trimmed.substring(sep + 1).trim());
+                        if (!pkg.isEmpty()) {
+                            entries.put(pkg, enabled);
+                        }
+                    } else {
+                        entries.put(trimmed, Boolean.TRUE);
+                    }
+                }
+            }
+            return entries;
+        }
+        List<FirewallRule> rules = dbHelper.getAllFirewallRules();
+        for (FirewallRule rule : rules) {
+            for (String pkg : rule.getBlockedPackages()) {
+                if (pkg != null && !pkg.trim().isEmpty()) {
+                    entries.put(pkg.trim(), Boolean.TRUE);
+                }
+            }
+        }
+        return entries;
+    }
+
+    /**
+     * Persists the blocked-app entries map (packageName -> enabled) and synchronizes the active
+     * enabled packages into the primary full-internet FirewallRule in SQLite.
+     */
+    public void saveFirewallBlockedEntries(Map<String, Boolean> entries, Runnable onComplete) {
+        ioExecutor.execute(() -> {
+            saveFirewallEntriesInternal(entries);
+            if (onComplete != null) {
+                onComplete.run();
+            }
+        });
+    }
+
+    /**
+     * Saves the selected blocked packages into a single full-internet firewall rule
+     * ("Chặn 1 số ứng dụng nhất định truy cập internet"), consolidating any legacy rules.
+     */
+    public void saveFirewallBlockedPackages(Set<String> blockedPackages, Runnable onComplete) {
+        ioExecutor.execute(() -> {
+            Map<String, Boolean> entries = new LinkedHashMap<>();
+            if (blockedPackages != null) {
+                for (String pkg : blockedPackages) {
+                    if (pkg != null) {
+                        String trimmed = pkg.trim();
+                        if (!trimmed.isEmpty()) {
+                            entries.put(trimmed, Boolean.TRUE);
+                        }
+                    }
+                }
+            }
+            saveFirewallEntriesInternal(entries);
+            if (onComplete != null) {
+                onComplete.run();
+            }
+        });
+    }
+
+    private void saveFirewallEntriesInternal(Map<String, Boolean> rawEntries) {
+        Map<String, Boolean> sanitizedEntries = new LinkedHashMap<>();
+        Set<String> activePackages = new LinkedHashSet<>();
+        if (rawEntries != null) {
+            for (Map.Entry<String, Boolean> e : rawEntries.entrySet()) {
+                String pkg = e.getKey() != null ? e.getKey().trim() : "";
+                if (pkg.isEmpty()) continue;
+                boolean enabled = Boolean.TRUE.equals(e.getValue());
+                sanitizedEntries.put(pkg, enabled);
+                if (enabled) {
+                    activePackages.add(pkg);
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Boolean> e : sanitizedEntries.entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(Boolean.TRUE.equals(e.getValue()) ? '1' : '0');
+        }
+        dbHelper.putSetting(KEY_FIREWALL_BLOCKED_ENTRIES, sb.toString());
+
+        List<FirewallRule> existing = dbHelper.getAllFirewallRules();
+        if (existing.isEmpty()) {
+            String defaultName = appContext.getString(R.string.firewall_rule_default_name);
+            FirewallRule rule = new FirewallRule(
+                    0L, defaultName, true, activePackages, "", System.currentTimeMillis());
+            dbHelper.insertFirewallRule(rule);
+        } else {
+            FirewallRule primary = existing.get(0);
+            primary.setEnabled(true);
+            primary.setBlockedPackages(activePackages);
+            primary.setTargetAddress("");
+            dbHelper.updateFirewallRule(primary);
+            for (int i = 1; i < existing.size(); i++) {
+                dbHelper.deleteFirewallRule(existing.get(i).getId());
+            }
+        }
+        firewallRulesLiveData.postValue(dbHelper.getAllFirewallRules());
+    }
+
     public void reloadFirewallRules() {
         ioExecutor.execute(() -> firewallRulesLiveData.postValue(dbHelper.getAllFirewallRules()));
     }
@@ -234,6 +379,23 @@ public class ProxyRepository {
                 installedAppsLiveData.postValue(apps);
             } finally {
                 scanningAppsLiveData.postValue(false);
+            }
+        });
+    }
+
+    public void loadInstalledAppsForPicker(InstalledAppsCallback callback) {
+        List<InstalledAppInfo> cached = installedAppsLiveData.getValue();
+        if (cached != null && !cached.isEmpty()) {
+            if (callback != null) {
+                callback.onLoaded(cached);
+            }
+            return;
+        }
+        ioExecutor.execute(() -> {
+            List<InstalledAppInfo> apps = InstalledAppScanner.scanInstalledApps(appContext);
+            installedAppsLiveData.postValue(apps);
+            if (callback != null) {
+                callback.onLoaded(apps);
             }
         });
     }
@@ -393,6 +555,41 @@ public class ProxyRepository {
         });
     }
 
+    public void importCloudProxies(List<ProxyConfig> cloudProxies, ImportCallback callback) {
+        ioExecutor.execute(() -> {
+            int imported = 0;
+            if (cloudProxies != null && !cloudProxies.isEmpty()) {
+                List<ProxyConfig> existing = dbHelper.getAllProxies();
+                Set<String> existingKeys = new HashSet<>();
+                for (ProxyConfig local : existing) {
+                    if (local != null) {
+                        existingKeys.add(CloudSyncManager.buildProxyDocKey(local));
+                    }
+                }
+                for (ProxyConfig cloud : cloudProxies) {
+                    if (cloud == null || cloud.getHost().trim().isEmpty()
+                            || cloud.getPort() < 1 || cloud.getPort() > 65535) {
+                        continue;
+                    }
+                    String key = CloudSyncManager.buildProxyDocKey(cloud);
+                    if (existingKeys.add(key)) {
+                        ProxyConfig toInsert = cloud.copy();
+                        toInsert.setId(0L);
+                        long id = dbHelper.insertProxy(toInsert);
+                        if (prefs.getActiveProxyId() <= 0) {
+                            prefs.setActiveProxyId(id);
+                        }
+                        imported++;
+                    }
+                }
+            }
+            refreshInternal();
+            if (callback != null) {
+                callback.onImported(imported);
+            }
+        });
+    }
+
     public void deleteProxy(long proxyId) {
         ioExecutor.execute(() -> {
             ProxyConfig existing = dbHelper.getProxyById(proxyId);
@@ -412,6 +609,13 @@ public class ProxyRepository {
     public void selectProxy(long proxyId) {
         ioExecutor.execute(() -> {
             prefs.setActiveProxyId(proxyId);
+            refreshInternal();
+        });
+    }
+
+    public void setProxyPinned(long proxyId, boolean pinned) {
+        ioExecutor.execute(() -> {
+            dbHelper.setProxyPinned(proxyId, pinned, pinned ? System.currentTimeMillis() : 0L);
             refreshInternal();
         });
     }
@@ -643,6 +847,10 @@ public class ProxyRepository {
 
     public interface TestCallback {
         void onTested(ProxyTester.TestResult result);
+    }
+
+    public interface InstalledAppsCallback {
+        void onLoaded(List<InstalledAppInfo> apps);
     }
 
     public static final class FailureRecord {

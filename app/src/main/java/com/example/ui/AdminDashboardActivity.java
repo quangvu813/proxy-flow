@@ -25,11 +25,9 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.example.R;
 import com.example.ads.AdsConfigManager;
-import com.example.auth.AdminConfig;
 import com.example.auth.GoogleAuthManager;
 import com.example.data.AdminStatsRepository;
 import com.example.data.AdminStatsRepository.AdminDashboardData;
-import com.example.data.AdminStatsRepository.SyncEventItem;
 import com.example.data.AdminStatsRepository.UserStatsItem;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -42,7 +40,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Pure Java Admin Dashboard displaying live user, proxy, and sync statistics
+ * Pure Java Admin Dashboard displaying live user and synced proxy counts
  * retrieved from Firebase Firestore. Authorized dynamically via Firestore RBAC (/roles/{uid}).
  */
 public class AdminDashboardActivity extends AppCompatActivity {
@@ -55,15 +53,7 @@ public class AdminDashboardActivity extends AppCompatActivity {
     private TextView tvUpdatedAt;
     private TextView tvTotalUsers;
     private TextView tvTotalProxies;
-    private TextView tvTotalSyncs;
     private TextView tvActive24h;
-    private TextView tvActive24hSub;
-    private TextView tvWorkingProxies;
-    private TextView tvWorkingSub;
-    private TextView tvFirewallUsers;
-    private TextView tvFirewallSub;
-    private TextView tvPrivateRoutingUsers;
-    private TextView tvPrivateRoutingSub;
 
     private TextView tvAdsStatusBadge;
     private TextView tvAdsMeta;
@@ -72,11 +62,8 @@ public class AdminDashboardActivity extends AppCompatActivity {
 
     private TextView tvUsersSectionTitle;
     private TextView tvUsersEmpty;
-    private TextView tvEventsSectionTitle;
-    private TextView tvEventsEmpty;
 
     private final AdminUsersAdapter usersAdapter = new AdminUsersAdapter();
-    private final AdminSyncEventsAdapter eventsAdapter = new AdminSyncEventsAdapter();
 
     private boolean isLoading = false;
     private boolean isUpdatingAds = false;
@@ -122,15 +109,7 @@ public class AdminDashboardActivity extends AppCompatActivity {
         tvUpdatedAt = findViewById(R.id.tv_admin_updated_at);
         tvTotalUsers = findViewById(R.id.tv_admin_total_users);
         tvTotalProxies = findViewById(R.id.tv_admin_total_proxies);
-        tvTotalSyncs = findViewById(R.id.tv_admin_total_syncs);
         tvActive24h = findViewById(R.id.tv_admin_active_24h);
-        tvActive24hSub = findViewById(R.id.tv_admin_active_24h_sub);
-        tvWorkingProxies = findViewById(R.id.tv_admin_working_proxies);
-        tvWorkingSub = findViewById(R.id.tv_admin_working_sub);
-        tvFirewallUsers = findViewById(R.id.tv_admin_firewall_users);
-        tvFirewallSub = findViewById(R.id.tv_admin_firewall_sub);
-        tvPrivateRoutingUsers = findViewById(R.id.tv_admin_private_routing_users);
-        tvPrivateRoutingSub = findViewById(R.id.tv_admin_private_routing_sub);
 
         tvAdsStatusBadge = findViewById(R.id.tv_admin_ads_status_badge);
         tvAdsMeta = findViewById(R.id.tv_admin_ads_meta);
@@ -147,16 +126,10 @@ public class AdminDashboardActivity extends AppCompatActivity {
 
         tvUsersSectionTitle = findViewById(R.id.tv_admin_users_section_title);
         tvUsersEmpty = findViewById(R.id.tv_admin_users_empty);
-        tvEventsSectionTitle = findViewById(R.id.tv_admin_events_section_title);
-        tvEventsEmpty = findViewById(R.id.tv_admin_events_empty);
 
         RecyclerView rvUsers = findViewById(R.id.rv_admin_users);
         rvUsers.setLayoutManager(new LinearLayoutManager(this));
         rvUsers.setAdapter(usersAdapter);
-
-        RecyclerView rvEvents = findViewById(R.id.rv_admin_sync_events);
-        rvEvents.setLayoutManager(new LinearLayoutManager(this));
-        rvEvents.setAdapter(eventsAdapter);
 
         swipeRefresh.setColorSchemeResources(R.color.md_theme_primary, R.color.md_theme_secondary);
         swipeRefresh.setOnRefreshListener(this::loadStats);
@@ -315,32 +288,12 @@ public class AdminDashboardActivity extends AppCompatActivity {
 
         tvTotalUsers.setText(String.valueOf(data.getTotalUsers()));
         tvTotalProxies.setText(String.valueOf(data.getTotalSyncedProxies()));
-        tvTotalSyncs.setText(String.valueOf(data.getTotalSyncRuns()));
-
         tvActive24h.setText(String.valueOf(data.getActiveUsers24h()));
-        tvActive24hSub.setText(getString(R.string.admin_kpi_active_24h_sub, data.getSyncEvents24h()));
-
-        tvWorkingProxies.setText(String.valueOf(data.getTotalWorkingProxies()));
-        int healthyPct = data.getTotalSyncedProxies() > 0
-                ? Math.round((data.getTotalWorkingProxies() * 100f) / data.getTotalSyncedProxies())
-                : 0;
-        tvWorkingSub.setText(getString(R.string.admin_kpi_working_sub, healthyPct));
-
-        tvFirewallUsers.setText(String.valueOf(data.getFirewallEnabledUsers()));
-        tvFirewallSub.setText(getString(R.string.admin_kpi_users_ratio, data.getFirewallEnabledUsers(), data.getTotalUsers()));
-
-        tvPrivateRoutingUsers.setText(String.valueOf(data.getPrivateRoutingUsers()));
-        tvPrivateRoutingSub.setText(getString(R.string.admin_kpi_users_ratio, data.getPrivateRoutingUsers(), data.getTotalUsers()));
 
         List<UserStatsItem> users = data.getUsers();
         tvUsersSectionTitle.setText(getString(R.string.admin_section_users, users.size()));
         tvUsersEmpty.setVisibility(users.isEmpty() ? View.VISIBLE : View.GONE);
         usersAdapter.submitList(users);
-
-        List<SyncEventItem> events = data.getRecentSyncEvents();
-        tvEventsSectionTitle.setText(getString(R.string.admin_section_sync_events, events.size()));
-        tvEventsEmpty.setVisibility(events.isEmpty() ? View.VISIBLE : View.GONE);
-        eventsAdapter.submitList(events);
     }
 
     private static final class AdminUsersAdapter extends RecyclerView.Adapter<AdminUsersAdapter.UserViewHolder> {
@@ -364,12 +317,14 @@ public class AdminDashboardActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull UserViewHolder holder, int position) {
             UserStatsItem item = items.get(position);
-            String name = item.getDisplayName();
-            String initial = !TextUtils.isEmpty(name)
-                    ? name.substring(0, 1).toUpperCase(Locale.getDefault())
+            String title = !TextUtils.isEmpty(item.getDisplayName())
+                    ? item.getDisplayName()
+                    : holder.itemView.getContext().getString(R.string.label_account_uid, item.getUid());
+            String initial = !TextUtils.isEmpty(title)
+                    ? title.substring(0, 1).toUpperCase(Locale.getDefault())
                     : "U";
             holder.tvInitial.setText(initial);
-            holder.tvName.setText(name);
+            holder.tvName.setText(title);
             holder.tvRolePill.setVisibility(item.isAdmin() ? View.VISIBLE : View.GONE);
 
             holder.tvEmail.setText(item.getEmail());
@@ -377,20 +332,17 @@ public class AdminDashboardActivity extends AppCompatActivity {
 
             holder.tvProxies.setText(holder.itemView.getContext().getString(
                     R.string.admin_user_proxy_summary,
-                    item.getProxyCount(),
-                    item.getWorkingProxyCount(),
-                    item.getSyncCount()
+                    item.getProxyCount()
             ));
 
-            String device = !TextUtils.isEmpty(item.getDeviceModel()) ? item.getDeviceModel() : "Android";
-            String version = !TextUtils.isEmpty(item.getAppVersion()) ? item.getAppVersion() : "3.6";
-            String meta = holder.itemView.getContext().getString(R.string.admin_user_device_line, device, version);
             if (item.getLastActiveMs() > 0L) {
                 String ts = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
                         .format(new Date(item.getLastActiveMs()));
-                meta = meta + " • " + ts;
+                holder.tvMeta.setText(holder.itemView.getContext().getString(R.string.label_last_sync_at, ts));
+                holder.tvMeta.setVisibility(View.VISIBLE);
+            } else {
+                holder.tvMeta.setVisibility(View.GONE);
             }
-            holder.tvMeta.setText(meta);
         }
 
         @Override
@@ -414,74 +366,6 @@ public class AdminDashboardActivity extends AppCompatActivity {
                 tvEmail = itemView.findViewById(R.id.tv_admin_user_email);
                 tvProxies = itemView.findViewById(R.id.tv_admin_user_proxies);
                 tvMeta = itemView.findViewById(R.id.tv_admin_user_meta);
-            }
-        }
-    }
-
-    private static final class AdminSyncEventsAdapter extends RecyclerView.Adapter<AdminSyncEventsAdapter.EventViewHolder> {
-
-        private final List<SyncEventItem> items = new ArrayList<>();
-
-        void submitList(@NonNull List<SyncEventItem> newItems) {
-            items.clear();
-            items.addAll(newItems);
-            notifyDataSetChanged();
-        }
-
-        @NonNull
-        @Override
-        public EventViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            View view = LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_admin_sync_event, parent, false);
-            return new EventViewHolder(view);
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull EventViewHolder holder, int position) {
-            SyncEventItem item = items.get(position);
-            holder.tvUser.setText(item.getUserLabel());
-
-            if (item.getCreatedAtMs() > 0L) {
-                String timeStr = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Locale.getDefault())
-                        .format(new Date(item.getCreatedAtMs()));
-                holder.tvTime.setText(timeStr);
-            } else {
-                holder.tvTime.setText("");
-            }
-
-            holder.tvSummary.setText(holder.itemView.getContext().getString(
-                    R.string.admin_event_counts_summary,
-                    item.getUploadedProxies(),
-                    item.getDownloadedProxies(),
-                    item.getTotalProxies()
-            ));
-
-            String device = !TextUtils.isEmpty(item.getDeviceModel()) ? item.getDeviceModel() : "Android";
-            String version = !TextUtils.isEmpty(item.getAppVersion()) ? item.getAppVersion() : "3.6";
-            holder.tvDevice.setText(holder.itemView.getContext().getString(
-                    R.string.admin_user_device_line,
-                    device,
-                    version
-            ));
-        }
-
-        @Override
-        public int getItemCount() {
-            return items.size();
-        }
-
-        static final class EventViewHolder extends RecyclerView.ViewHolder {
-            final TextView tvUser;
-            final TextView tvTime;
-            final TextView tvSummary;
-            final TextView tvDevice;
-
-            EventViewHolder(@NonNull View itemView) {
-                super(itemView);
-                tvUser = itemView.findViewById(R.id.tv_admin_event_user);
-                tvTime = itemView.findViewById(R.id.tv_admin_event_time);
-                tvSummary = itemView.findViewById(R.id.tv_admin_event_summary);
-                tvDevice = itemView.findViewById(R.id.tv_admin_event_device);
             }
         }
     }

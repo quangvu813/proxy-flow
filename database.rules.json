@@ -1,0 +1,21 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['userId', 'proxyCount', 'updatedAt']) && newData.child('userId').isString() && newData.child('userId').val() === $uid && newData.child('proxyCount').isNumber() && newData.child('proxyCount').val() >= 0 && newData.child('proxyCount').val() <= 5000 && newData.child('updatedAt').isNumber()",
+        "proxies": {
+          "$proxyKey": {
+            ".validate": "newData.hasChildren(['name', 'protocol', 'host', 'port', 'authMethod', 'username', 'password', 'dnsMode', 'customDns', 'enabled', 'pinned', 'sortOrder', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 120 && newData.child('protocol').isString() && newData.child('host').isString() && newData.child('host').val().length >= 1 && newData.child('host').val().length <= 255 && newData.child('port').isNumber() && newData.child('port').val() >= 1 && newData.child('port').val() <= 65535 && newData.child('authMethod').isString() && newData.child('username').isString() && newData.child('username').val().length <= 160 && newData.child('password').isString() && newData.child('password').val().length <= 256 && newData.child('dnsMode').isString() && newData.child('customDns').isString() && newData.child('customDns').val().length <= 256 && newData.child('enabled').isBoolean() && newData.child('pinned').isBoolean() && newData.child('sortOrder').isNumber() && newData.child('sortOrder').val() >= 0 && newData.child('sortOrder').val() <= 100000 && newData.child('updatedAt').isNumber()",
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
-    <string name="firestore_database_id" translatable="false">ai-studio-android-proxyflo-488d6f05-ca60-4fc0-ae28-0fa6a95ef5dc</string>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-proxyflo-e7f68697-8a59-4af7-8ce4-f484bb68baf9</string>
+    <string name="realtime_database_url" translatable="false">https://keen-incline-470700-p4-default-rtdb.asia-southeast1.firebasedatabase.app</string>
 </resources>

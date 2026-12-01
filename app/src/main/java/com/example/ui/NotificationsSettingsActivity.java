@@ -1,15 +1,23 @@
 package com.example.ui;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -28,7 +36,8 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 /**
  * Dedicated screen in pure Java for configuring ProxyFlow notifications:
  * master toggle, per-category MaterialSwitch toggles (VPN status, live VPN Timer countdown,
- * connection/disconnect alerts, firewall alerts), Android 13+ permission grant, and test alert.
+ * connection/disconnect alerts, firewall alerts), Android 13+ permission grant,
+ * and direct jump to Android system app notification settings.
  */
 public class NotificationsSettingsActivity extends AppCompatActivity {
 
@@ -42,8 +51,6 @@ public class NotificationsSettingsActivity extends AppCompatActivity {
     private MaterialSwitch switchConnection;
     private MaterialSwitch switchFirewall;
 
-    private boolean pendingTestAfterPermission = false;
-
     private final ActivityResultLauncher<String> notificationPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
                 updatePermissionBanner();
@@ -51,13 +58,7 @@ public class NotificationsSettingsActivity extends AppCompatActivity {
                     if (ProxyRuntimeManager.getInstance().getCurrentStatus().isRunning()) {
                         ProxyVpnService.refreshNotifications(this);
                     }
-                    if (pendingTestAfterPermission) {
-                        pendingTestAfterPermission = false;
-                        ProxyNotificationManager.sendTestNotification(this);
-                        Toast.makeText(this, R.string.msg_test_notification_sent, Toast.LENGTH_SHORT).show();
-                    }
                 } else {
-                    pendingTestAfterPermission = false;
                     Toast.makeText(this, R.string.msg_notif_permission_denied, Toast.LENGTH_SHORT).show();
                 }
             });
@@ -84,7 +85,6 @@ public class NotificationsSettingsActivity extends AppCompatActivity {
         cardPermissionBanner = findViewById(R.id.card_notif_permission_banner);
         cardCategories = findViewById(R.id.card_notification_categories);
         MaterialButton btnGrantPermission = findViewById(R.id.btn_grant_notif_permission);
-        MaterialButton btnTestNotification = findViewById(R.id.btn_test_notification);
 
         View rowMaster = findViewById(R.id.row_notifications_master);
         switchMaster = findViewById(R.id.switch_notifications_master);
@@ -100,6 +100,8 @@ public class NotificationsSettingsActivity extends AppCompatActivity {
 
         View rowFirewall = findViewById(R.id.row_notif_type_firewall);
         switchFirewall = findViewById(R.id.switch_notif_type_firewall);
+
+        View rowAdvancedSettings = findViewById(R.id.row_notif_advanced_settings);
 
         syncUiFromPreferences();
 
@@ -123,15 +125,9 @@ public class NotificationsSettingsActivity extends AppCompatActivity {
         bindCategoryRow(rowConnection, switchConnection, NotificationType.CONNECTION_EVENTS);
         bindCategoryRow(rowFirewall, switchFirewall, NotificationType.FIREWALL_ALERTS);
 
-        btnTestNotification.setOnClickListener(v -> {
-            if (!ProxyNotificationManager.hasNotificationPermission(this)) {
-                pendingTestAfterPermission = true;
-                requestNotificationPermission();
-                return;
-            }
-            ProxyNotificationManager.sendTestNotification(this);
-            Toast.makeText(this, R.string.msg_test_notification_sent, Toast.LENGTH_SHORT).show();
-        });
+        if (rowAdvancedSettings != null) {
+            rowAdvancedSettings.setOnClickListener(v -> openSystemAppNotificationSettings());
+        }
     }
 
     @Override
@@ -199,5 +195,37 @@ public class NotificationsSettingsActivity extends AppCompatActivity {
         if (ProxyRuntimeManager.getInstance().getCurrentStatus().isRunning()) {
             ProxyVpnService.refreshNotifications(this);
         }
+    }
+
+    private void openSystemAppNotificationSettings() {
+        try {
+            startActivity(buildAppNotificationSettingsIntent(this));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            try {
+                Intent appDetails = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null));
+                startActivity(appDetails);
+            } catch (ActivityNotFoundException | SecurityException fallbackEx) {
+                Toast.makeText(this, R.string.msg_cannot_open_system_settings, Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static Intent buildAppNotificationSettingsIntent(@NonNull Context context) {
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+        } else {
+            intent = new Intent("android.settings.APP_NOTIFICATION_SETTINGS")
+                    .putExtra("app_package", context.getPackageName())
+                    .putExtra("app_uid", context.getApplicationInfo().uid);
+        }
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        return intent;
     }
 }

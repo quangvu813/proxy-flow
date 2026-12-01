@@ -170,6 +170,10 @@ public class ProxyViewModel extends AndroidViewModel {
         repository.importBulkText(rawText, callback);
     }
 
+    public void importCloudProxies(List<ProxyConfig> cloudProxies, ProxyRepository.ImportCallback callback) {
+        repository.importCloudProxies(cloudProxies, callback);
+    }
+
     public void deleteProxy(long proxyId) {
         repository.deleteProxy(proxyId);
     }
@@ -180,6 +184,10 @@ public class ProxyViewModel extends AndroidViewModel {
         if (status.isRunning()) {
             ProxyVpnService.switchToProxy(getApplication(), proxyId);
         }
+    }
+
+    public void setProxyPinned(long proxyId, boolean pinned) {
+        repository.setProxyPinned(proxyId, pinned);
     }
 
     public void testProxy(ProxyConfig proxy, ProxyRepository.TestCallback callback) {

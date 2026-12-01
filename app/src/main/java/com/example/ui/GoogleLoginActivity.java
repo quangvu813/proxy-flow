@@ -26,6 +26,7 @@ import com.example.auth.GoogleAuthManager;
 import com.example.data.CloudSyncManager;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 
@@ -106,7 +107,7 @@ public class GoogleLoginActivity extends AppCompatActivity {
         firebaseAuth = GoogleAuthManager.getFirebaseAuth(this);
 
         btnGoogleSignIn.setOnClickListener(v -> triggerGoogleSignIn());
-        btnSyncDevices.setOnClickListener(v -> triggerCrossDeviceSync());
+        btnSyncDevices.setOnClickListener(v -> triggerSaveProxyListToCloud());
         btnOpenAdmin.setOnClickListener(v -> openAdminDashboard());
         btnSwitchAccount.setOnClickListener(v -> triggerGoogleSignIn());
         btnSignOut.setOnClickListener(v -> performSignOut());
@@ -114,9 +115,6 @@ public class GoogleLoginActivity extends AppCompatActivity {
 
         FirebaseUser currentUser = GoogleAuthManager.getCurrentUser(this);
         renderUser(currentUser);
-        if (currentUser != null) {
-            CloudSyncManager.recordUserPresenceAsync(this);
-        }
     }
 
     @Override
@@ -150,7 +148,6 @@ public class GoogleLoginActivity extends AppCompatActivity {
                 }
                 setLoading(false);
                 renderUser(user);
-                CloudSyncManager.recordUserPresenceAsync(GoogleLoginActivity.this);
                 String label = !TextUtils.isEmpty(user.getEmail())
                         ? user.getEmail()
                         : GoogleAuthManager.getDisplayLabel(user, getString(R.string.title_google_login));
@@ -185,7 +182,19 @@ public class GoogleLoginActivity extends AppCompatActivity {
         });
     }
 
-    private void triggerCrossDeviceSync() {
+    private void triggerSaveProxyListToCloud() {
+        if (isLoading) {
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.title_confirm_save_cloud_proxies)
+                .setMessage(R.string.msg_confirm_save_cloud_proxies)
+                .setNegativeButton(R.string.action_no, null)
+                .setPositiveButton(R.string.action_yes, (dialog, which) -> performSaveProxyListToCloud())
+                .show();
+    }
+
+    private void performSaveProxyListToCloud() {
         if (isLoading) {
             return;
         }
@@ -193,7 +202,7 @@ public class GoogleLoginActivity extends AppCompatActivity {
         setLoading(true);
         btnSyncDevices.setText(R.string.action_syncing_devices);
 
-        CloudSyncManager.syncAcrossDevices(this, new CloudSyncManager.SyncCallback() {
+        CloudSyncManager.saveCurrentProxiesToCloud(this, new CloudSyncManager.SyncCallback() {
             @Override
             public void onSuccess(@NonNull CloudSyncManager.SyncResult result) {
                 if (isFinishing() || isDestroyed()) {
@@ -204,12 +213,7 @@ public class GoogleLoginActivity extends AppCompatActivity {
                 updateSyncStatusText(result.getSyncedAtMs());
                 Toast.makeText(
                         GoogleLoginActivity.this,
-                        getString(
-                                R.string.msg_sync_success,
-                                result.getUploadedCount(),
-                                result.getDownloadedCount(),
-                                result.getTotalProxies()
-                        ),
+                        getString(R.string.msg_sync_success, result.getUploadedCount()),
                         Toast.LENGTH_LONG
                 ).show();
             }

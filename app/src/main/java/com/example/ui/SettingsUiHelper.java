@@ -1,11 +1,17 @@
 package com.example.ui;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.provider.Settings;
 import android.text.InputType;
+import android.util.DisplayMetrics;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -27,13 +33,14 @@ import com.example.data.ProxyLogFormatter;
 import com.example.data.ProxyRepository;
 import com.example.data.SettingsPreferences;
 import com.example.data.SettingsPreferences.AppLanguage;
+import com.example.data.SettingsPreferences.BatteryMode;
 import com.example.data.SettingsPreferences.NotificationType;
 import com.example.data.SettingsPreferences.ThemeMode;
-import com.example.model.FirewallRule;
 import com.example.model.ProxyLogEntry;
 import com.example.network.PrivateNetworkMatcher;
 import com.example.network.ProxyRuntimeManager;
 import com.example.network.ProxyVpnService;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -45,6 +52,7 @@ import com.google.firebase.auth.FirebaseUser;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Shared Pure Java helper binding the grouped Settings screen rows and
@@ -87,12 +95,16 @@ public final class SettingsUiHelper {
         View rowFirewallEnable = root.findViewById(R.id.row_firewall_enable);
         MaterialSwitch switchFirewall = root.findViewById(R.id.switch_firewall_enabled);
 
-        View rowFirewallRules = root.findViewById(R.id.row_firewall_rules);
-        TextView tvFirewallRulesValue = root.findViewById(R.id.tv_firewall_rules_value);
+        View rowFirewallBlockedApps = root.findViewById(R.id.row_firewall_blocked_apps);
+        TextView tvFirewallBlockedAppsSubtitle = root.findViewById(R.id.tv_firewall_blocked_apps_subtitle);
 
         View rowPrivateRouting = root.findViewById(R.id.row_private_routing);
         TextView tvPrivateRoutingSubtitle = root.findViewById(R.id.tv_private_routing_subtitle);
         MaterialSwitch switchPrivateRouting = root.findViewById(R.id.switch_private_routing);
+
+        View rowBatteryMode = root.findViewById(R.id.row_battery_saver_mode);
+        TextView tvBatteryModeValue = root.findViewById(R.id.tv_battery_mode_value);
+        View rowBatteryDesc = root.findViewById(R.id.row_battery_saver_description);
 
         TextView tvVersion = root.findViewById(R.id.tv_settings_version);
         tvVersion.setText(context.getString(R.string.label_app_version, BuildConfig.VERSION_NAME));
@@ -139,13 +151,12 @@ public final class SettingsUiHelper {
                 return;
             }
             settingsPrefs.setFirewallEnabled(isChecked);
+            int blockedCount = repository.getConfiguredFirewallBlockedPackagesSync().size();
+            updateFirewallBlockedAppsRow(context, settingsPrefs, repository,
+                    rowFirewallBlockedApps, tvFirewallBlockedAppsSubtitle);
             if (isChecked) {
-                int enabledRules = 0;
-                for (FirewallRule r : repository.getFirewallRulesSync()) {
-                    if (r.isEnabled()) enabledRules++;
-                }
                 repository.addLog(ProxyLogEntry.Level.INFO,
-                        ProxyLogFormatter.getString(context, R.string.log_firewall_toggled_on, enabledRules));
+                        ProxyLogFormatter.getString(context, R.string.log_firewall_toggled_on, blockedCount));
             } else {
                 repository.addLog(ProxyLogEntry.Level.INFO,
                         ProxyLogFormatter.getString(context, R.string.log_firewall_toggled_off));
@@ -154,10 +165,14 @@ public final class SettingsUiHelper {
         });
         rowFirewallEnable.setOnClickListener(v -> switchFirewall.toggle());
 
-        rowFirewallRules.setOnClickListener(v -> {
-            Intent intent = new Intent(context, FirewallRulesActivity.class);
-            context.startActivity(intent);
-        });
+        if (rowFirewallBlockedApps != null) {
+            rowFirewallBlockedApps.setOnClickListener(v -> {
+                if (!settingsPrefs.isFirewallEnabled()) {
+                    return;
+                }
+                context.startActivity(new Intent(context, FirewallBlockedAppsActivity.class));
+            });
+        }
 
         switchPrivateRouting.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (!buttonView.isPressed() && isChecked == settingsPrefs.isPrivateNetworkRoutingEnabled()) {
@@ -177,6 +192,15 @@ public final class SettingsUiHelper {
         });
         rowPrivateRouting.setOnClickListener(v ->
                 showPrivateRoutingDialog(context, settingsPrefs, repository, switchPrivateRouting, tvPrivateRoutingSubtitle));
+
+        if (rowBatteryMode != null) {
+            rowBatteryMode.setOnClickListener(v ->
+                    context.startActivity(AppearancePickerActivity.createIntent(
+                            context, AppearancePickerActivity.MODE_BATTERY_SAVER)));
+        }
+        if (rowBatteryDesc != null) {
+            rowBatteryDesc.setOnClickListener(v -> showBatteryDescriptionDialog(context));
+        }
     }
 
     public static void refreshSummaries(@NonNull Context context, @NonNull View root) {
@@ -189,9 +213,11 @@ public final class SettingsUiHelper {
         TextView tvVpnTimerValue = root.findViewById(R.id.tv_vpn_timer_value);
         TextView tvNotificationsSummary = root.findViewById(R.id.tv_notifications_summary);
         MaterialSwitch switchFirewall = root.findViewById(R.id.switch_firewall_enabled);
-        TextView tvFirewallRulesValue = root.findViewById(R.id.tv_firewall_rules_value);
+        View rowFirewallBlockedApps = root.findViewById(R.id.row_firewall_blocked_apps);
+        TextView tvFirewallBlockedAppsSubtitle = root.findViewById(R.id.tv_firewall_blocked_apps_subtitle);
         TextView tvPrivateRoutingSubtitle = root.findViewById(R.id.tv_private_routing_subtitle);
         MaterialSwitch switchPrivateRouting = root.findViewById(R.id.switch_private_routing);
+        TextView tvBatteryModeValue = root.findViewById(R.id.tv_battery_mode_value);
 
         if (tvThemeValue != null) {
             tvThemeValue.setText(formatThemeLabel(context, settingsPrefs.getThemeMode()));
@@ -211,14 +237,16 @@ public final class SettingsUiHelper {
         if (switchFirewall != null) {
             switchFirewall.setChecked(settingsPrefs.isFirewallEnabled());
         }
-        if (tvFirewallRulesValue != null) {
-            tvFirewallRulesValue.setText(formatFirewallRulesSummary(context, repository.getFirewallRulesSync()));
-        }
+        updateFirewallBlockedAppsRow(context, settingsPrefs, repository,
+                rowFirewallBlockedApps, tvFirewallBlockedAppsSubtitle);
         if (switchPrivateRouting != null) {
             switchPrivateRouting.setChecked(settingsPrefs.isPrivateNetworkRoutingEnabled());
         }
         if (tvPrivateRoutingSubtitle != null) {
             updatePrivateRoutingSubtitle(context, settingsPrefs, tvPrivateRoutingSubtitle);
+        }
+        if (tvBatteryModeValue != null) {
+            tvBatteryModeValue.setText(formatBatteryModeSummary(context, settingsPrefs.getBatteryMode()));
         }
         renderAccountSummary(context, root, GoogleAuthManager.getCurrentUser(context));
     }
@@ -314,6 +342,53 @@ public final class SettingsUiHelper {
         }
         return context.getString(R.string.setting_notification_types_summary,
                 enabledCount, types.length, sb.toString());
+    }
+
+    @VisibleForTesting
+    public static void updateFirewallBlockedAppsRow(@NonNull Context context,
+                                                    @NonNull SettingsPreferences prefs,
+                                                    @NonNull ProxyRepository repository,
+                                                    @Nullable View rowBlockedApps,
+                                                    @Nullable TextView subtitle) {
+        boolean enabled = prefs.isFirewallEnabled();
+        if (rowBlockedApps != null) {
+            rowBlockedApps.setEnabled(enabled);
+            rowBlockedApps.setClickable(enabled);
+            rowBlockedApps.setAlpha(enabled ? 1.0f : 0.42f);
+        }
+        if (subtitle != null) {
+            Map<String, Boolean> entries = repository.getFirewallBlockedEntriesSync();
+            int totalCount = entries.size();
+            int activeCount = 0;
+            for (Boolean isEntryEnabled : entries.values()) {
+                if (Boolean.TRUE.equals(isEntryEnabled)) {
+                    activeCount++;
+                }
+            }
+            subtitle.setText(formatFirewallBlockedAppsSummary(context, enabled, activeCount, totalCount));
+        }
+    }
+
+    @VisibleForTesting
+    public static String formatFirewallBlockedAppsSummary(@NonNull Context context, boolean firewallEnabled, int blockedCount) {
+        return formatFirewallBlockedAppsSummary(context, firewallEnabled, blockedCount, blockedCount);
+    }
+
+    @VisibleForTesting
+    public static String formatFirewallBlockedAppsSummary(@NonNull Context context,
+                                                          boolean firewallEnabled,
+                                                          int activeBlockedCount,
+                                                          int totalListCount) {
+        if (!firewallEnabled) {
+            return context.getString(R.string.setting_firewall_apps_disabled_sub);
+        }
+        if (activeBlockedCount > 0) {
+            return context.getString(R.string.setting_firewall_apps_count_sub, activeBlockedCount);
+        }
+        if (totalListCount > 0) {
+            return context.getString(R.string.setting_firewall_apps_paused_sub, totalListCount);
+        }
+        return context.getString(R.string.setting_firewall_apps_empty_sub);
     }
 
     private static void updatePrivateRoutingSubtitle(Context context, SettingsPreferences prefs, TextView subtitle) {
@@ -466,40 +541,125 @@ public final class SettingsUiHelper {
         return card;
     }
 
-    private static void showVpnTimerDialog(Context context, SettingsPreferences prefs, TextView tvVpnTimerValue) {
+    @VisibleForTesting
+    public static void showVpnTimerDialog(@NonNull Context context,
+                                          @NonNull SettingsPreferences prefs,
+                                          @Nullable TextView tvVpnTimerValue) {
         int currentMinutes = prefs.getVpnTimerMinutes();
-        int checkedIndex = VPN_TIMER_PRESET_MINUTES.length;
-        for (int i = 0; i < VPN_TIMER_PRESET_MINUTES.length; i++) {
-            if (VPN_TIMER_PRESET_MINUTES[i] == currentMinutes) {
-                checkedIndex = i;
+        boolean isPresetMatch = false;
+        for (int preset : VPN_TIMER_PRESET_MINUTES) {
+            if (preset == currentMinutes) {
+                isPresetMatch = true;
                 break;
             }
         }
 
-        String[] options = new String[VPN_TIMER_PRESET_MINUTES.length + 1];
-        for (int i = 0; i < VPN_TIMER_PRESET_MINUTES.length; i++) {
-            options[i] = formatTimerLabel(context, VPN_TIMER_PRESET_MINUTES[i]);
+        View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_vpn_timer, null);
+        LinearLayout optionsContainer = dialogView.findViewById(R.id.ll_vpn_timer_options);
+        View rowAdvanced = dialogView.findViewById(R.id.row_vpn_timer_advanced_settings);
+        MaterialButton btnCancel = dialogView.findViewById(R.id.btn_vpn_timer_cancel);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+                .setView(dialogView)
+                .create();
+
+        for (int preset : VPN_TIMER_PRESET_MINUTES) {
+            int iconRes = preset <= SettingsPreferences.VPN_TIMER_ALWAYS
+                    ? R.drawable.ic_power
+                    : R.drawable.ic_timer;
+            String title = formatTimerLabel(context, preset);
+            boolean selected = (preset == currentMinutes);
+            addPickerOptionCard(
+                    context,
+                    optionsContainer,
+                    iconRes,
+                    null,
+                    title,
+                    null,
+                    selected,
+                    () -> {
+                        dialog.dismiss();
+                        applyVpnTimerSelection(context, prefs, tvVpnTimerValue, preset);
+                    }
+            );
         }
-        options[VPN_TIMER_PRESET_MINUTES.length] = checkedIndex == VPN_TIMER_PRESET_MINUTES.length
+
+        boolean customSelected = !isPresetMatch && currentMinutes > 0;
+        String customTitle = customSelected
                 ? context.getString(R.string.vpn_timer_custom_current, formatTimerLabel(context, currentMinutes))
                 : context.getString(R.string.vpn_timer_custom);
-
-        new MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.setting_vpn_timer_title)
-                .setSingleChoiceItems(options, checkedIndex, (dialog, which) -> {
+        addPickerOptionCard(
+                context,
+                optionsContainer,
+                R.drawable.ic_edit,
+                null,
+                customTitle,
+                null,
+                customSelected,
+                () -> {
                     dialog.dismiss();
-                    if (which == VPN_TIMER_PRESET_MINUTES.length) {
-                        showCustomVpnTimerDialog(context, prefs, tvVpnTimerValue, currentMinutes);
-                    } else {
-                        applyVpnTimerSelection(context, prefs, tvVpnTimerValue, VPN_TIMER_PRESET_MINUTES[which]);
+                    showCustomVpnTimerDialog(context, prefs, tvVpnTimerValue, currentMinutes);
+                }
+        );
+
+        if (rowAdvanced != null) {
+            rowAdvanced.setOnClickListener(v -> {
+                dialog.dismiss();
+                openSystemVpnSettings(context);
+            });
+        }
+        if (btnCancel != null) {
+            btnCancel.setOnClickListener(v -> dialog.dismiss());
+        }
+
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            int maxW = Math.round(640 * dm.density);
+            int targetW = Math.min(maxW, (int) (dm.widthPixels * 0.95f));
+            if (targetW > 0) {
+                window.setLayout(targetW, WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+        }
+    }
+
+    private static void openSystemVpnSettings(@NonNull Context context) {
+        try {
+            context.startActivity(buildSystemVpnSettingsIntent(context));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            try {
+                Intent wireless = new Intent(Settings.ACTION_WIRELESS_SETTINGS);
+                if (!(context instanceof Activity)) {
+                    wireless.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                }
+                context.startActivity(wireless);
+            } catch (ActivityNotFoundException | SecurityException wirelessEx) {
+                try {
+                    Intent settings = new Intent(Settings.ACTION_SETTINGS);
+                    if (!(context instanceof Activity)) {
+                        settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     }
-                })
-                .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                    context.startActivity(settings);
+                } catch (ActivityNotFoundException | SecurityException settingsEx) {
+                    Toast.makeText(context, R.string.msg_cannot_open_system_settings, Toast.LENGTH_SHORT).show();
+                }
+            }
+        }
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static Intent buildSystemVpnSettingsIntent(@NonNull Context context) {
+        Intent intent = new Intent(Settings.ACTION_VPN_SETTINGS);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        return intent;
     }
 
     private static void showCustomVpnTimerDialog(Context context, SettingsPreferences prefs,
-                                                 TextView tvVpnTimerValue, int currentMinutes) {
+                                                 @Nullable TextView tvVpnTimerValue, int currentMinutes) {
         EditText input = new EditText(context);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setHint(R.string.vpn_timer_custom_hint);
@@ -514,10 +674,10 @@ public final class SettingsUiHelper {
         container.setPadding(padHorizontal, padTop, padHorizontal, 0);
         container.addView(input);
 
-        new MaterialAlertDialogBuilder(context)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.vpn_timer_custom_dialog_title)
                 .setView(container)
-                .setPositiveButton(R.string.action_confirm_timer, (dialog, which) -> {
+                .setPositiveButton(R.string.action_confirm_timer, (d, which) -> {
                     String raw = input.getText() != null ? input.getText().toString().trim() : "";
                     try {
                         int minutes = Integer.parseInt(raw);
@@ -531,30 +691,28 @@ public final class SettingsUiHelper {
                     }
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .create();
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            DisplayMetrics dm = context.getResources().getDisplayMetrics();
+            int maxW = Math.round(560 * dm.density);
+            int targetW = Math.min(maxW, (int) (dm.widthPixels * 0.92f));
+            if (targetW > 0) {
+                window.setLayout(targetW, WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+        }
     }
 
     private static void applyVpnTimerSelection(Context context, SettingsPreferences prefs,
-                                               TextView tvVpnTimerValue, int minutes) {
+                                               @Nullable TextView tvVpnTimerValue, int minutes) {
         prefs.setVpnTimerMinutes(minutes);
-        tvVpnTimerValue.setText(formatTimerLabel(context, prefs.getVpnTimerMinutes()));
+        if (tvVpnTimerValue != null) {
+            tvVpnTimerValue.setText(formatTimerLabel(context, prefs.getVpnTimerMinutes()));
+        }
         if (ProxyRuntimeManager.getInstance().getCurrentStatus().isRunning()) {
             ProxyVpnService.updateVpnTimer(context);
         }
-    }
-
-    public static String formatFirewallRulesSummary(@NonNull Context context, List<FirewallRule> rules) {
-        if (rules == null || rules.isEmpty()) {
-            return context.getString(R.string.setting_firewall_rules_empty_sub);
-        }
-        String firstName = rules.get(0).getName();
-        if (firstName == null || firstName.isEmpty()) {
-            firstName = context.getString(R.string.firewall_rule_default_name);
-        }
-        if (rules.size() == 1) {
-            return context.getString(R.string.setting_firewall_rules_summary_single, firstName);
-        }
-        return context.getString(R.string.setting_firewall_rules_summary_multi, firstName, rules.size() - 1);
     }
 
     public static String formatThemeLabel(@NonNull Context context, @NonNull ThemeMode mode) {
@@ -610,5 +768,53 @@ public final class SettingsUiHelper {
             return context.getString(R.string.vpn_timer_hours, hours);
         }
         return context.getString(R.string.vpn_timer_minutes, minutes);
+    }
+
+    private static void showBatteryDescriptionDialog(Context context) {
+        String message = context.getString(R.string.desc_battery_saver_dialog);
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.setting_battery_desc_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.action_done, null)
+                .show();
+    }
+
+    @VisibleForTesting
+    public static String formatBatteryModeTitle(@NonNull Context context, @NonNull BatteryMode mode) {
+        switch (mode) {
+            case PERFORMANCE:
+                return context.getString(R.string.battery_mode_perform);
+            case BATTERY_SAVER:
+                return context.getString(R.string.battery_mode_saver);
+            case BALANCE:
+            default:
+                return context.getString(R.string.battery_mode_balance);
+        }
+    }
+
+    @VisibleForTesting
+    public static String formatBatteryModeDetail(@NonNull Context context, @NonNull BatteryMode mode) {
+        switch (mode) {
+            case PERFORMANCE:
+                return context.getString(R.string.battery_mode_perform_desc);
+            case BATTERY_SAVER:
+                return context.getString(R.string.battery_mode_saver_desc);
+            case BALANCE:
+            default:
+                return context.getString(R.string.battery_mode_balance_desc);
+        }
+    }
+
+    @VisibleForTesting
+    public static String formatBatteryModeSummary(@NonNull Context context, @NonNull BatteryMode mode) {
+        switch (mode) {
+            case PERFORMANCE:
+                return context.getString(R.string.battery_mode_perform_summary);
+            case BATTERY_SAVER:
+                return context.getString(R.string.battery_mode_saver_summary);
+            case BALANCE:
+            default:
+                return context.getString(R.string.battery_mode_balance_summary);
+        }
     }
 }

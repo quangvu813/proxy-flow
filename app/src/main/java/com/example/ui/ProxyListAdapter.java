@@ -10,18 +10,20 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.R;
+import com.example.data.CloudSyncManager;
 import com.example.model.ProxyConfig;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
 /**
  * RecyclerView adapter displaying saved proxies with latency, auth status,
- * active/error/untested indicators, and quick action buttons.
+ * active/error/untested/pinned indicators, and quick action buttons.
  */
 public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.ProxyViewHolder> {
 
@@ -30,6 +32,7 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
         void onTestProxy(ProxyConfig proxy);
         void onEditProxy(ProxyConfig proxy);
         void onDeleteProxy(ProxyConfig proxy);
+        default void onTogglePinProxy(ProxyConfig proxy) {}
     }
 
     private final OnProxyActionListener listener;
@@ -51,7 +54,12 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
             new DiffUtil.ItemCallback<ProxyConfig>() {
                 @Override
                 public boolean areItemsTheSame(@NonNull ProxyConfig oldItem, @NonNull ProxyConfig newItem) {
-                    return oldItem.getId() == newItem.getId();
+                    if (oldItem.getId() > 0 && newItem.getId() > 0) {
+                        return oldItem.getId() == newItem.getId();
+                    }
+                    return oldItem.getId() == newItem.getId()
+                            && CloudSyncManager.buildProxyDocKey(oldItem)
+                                    .equals(CloudSyncManager.buildProxyDocKey(newItem));
                 }
 
                 @Override
@@ -78,8 +86,10 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
         private final TextView tvTitle;
         private final View viewUntestedDot;
         private final TextView tvActiveBadge;
+        private final ImageButton btnPin;
         private final TextView tvAddress;
         private final TextView tvLatencyBadge;
+        private final TextView tvPinnedBadge;
         private final TextView tvAuthBadge;
         private final TextView tvExitIpMeta;
         private final MaterialButton btnConnectNow;
@@ -93,8 +103,10 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
             tvTitle = itemView.findViewById(R.id.tv_proxy_title);
             viewUntestedDot = itemView.findViewById(R.id.view_untested_dot);
             tvActiveBadge = itemView.findViewById(R.id.tv_active_badge);
+            btnPin = itemView.findViewById(R.id.btn_proxy_pin);
             tvAddress = itemView.findViewById(R.id.tv_proxy_address);
             tvLatencyBadge = itemView.findViewById(R.id.tv_latency_badge);
+            tvPinnedBadge = itemView.findViewById(R.id.tv_pinned_badge);
             tvAuthBadge = itemView.findViewById(R.id.tv_auth_badge);
             tvExitIpMeta = itemView.findViewById(R.id.tv_exit_ip_meta);
             btnConnectNow = itemView.findViewById(R.id.btn_proxy_connect_now);
@@ -106,12 +118,14 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
         void bind(ProxyConfig proxy, long activeProxyId, OnProxyActionListener listener) {
             Context ctx = itemView.getContext();
             boolean isActive = proxy.getId() == activeProxyId;
+            boolean isPinned = proxy.isPinned();
 
             tvTitle.setText(proxy.getDisplayTitle());
             tvAddress.setText(proxy.getSchemePrefix() + proxy.getAddressDisplay());
             long lat = proxy.getLatencyMs();
             boolean isFailed = lat == ProxyConfig.LATENCY_FAILED;
             boolean isUntested = lat == ProxyConfig.LATENCY_UNTESTED;
+            float density = ctx.getResources().getDisplayMetrics().density;
             if (isFailed) {
                 if (viewUntestedDot != null) viewUntestedDot.setVisibility(View.GONE);
                 tvActiveBadge.setVisibility(View.VISIBLE);
@@ -120,7 +134,7 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
                 tvActiveBadge.setBackgroundTintList(
                         ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.status_error_bg)));
                 cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.status_error));
-                cardView.setStrokeWidth((int) ((isActive ? 2f : 1.25f) * ctx.getResources().getDisplayMetrics().density));
+                cardView.setStrokeWidth((int) ((isActive ? 2f : 1.25f) * density));
             } else if (isUntested) {
                 tvActiveBadge.setVisibility(View.GONE);
                 if (viewUntestedDot != null) {
@@ -130,10 +144,13 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
                 }
                 if (isActive) {
                     cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_primary));
-                    cardView.setStrokeWidth((int) (2 * ctx.getResources().getDisplayMetrics().density));
+                    cardView.setStrokeWidth((int) (2 * density));
+                } else if (isPinned) {
+                    cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_secondary));
+                    cardView.setStrokeWidth((int) (1.5f * density));
                 } else {
                     cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_outline));
-                    cardView.setStrokeWidth((int) (1 * ctx.getResources().getDisplayMetrics().density));
+                    cardView.setStrokeWidth((int) (1 * density));
                 }
             } else if (isActive) {
                 if (viewUntestedDot != null) viewUntestedDot.setVisibility(View.GONE);
@@ -143,12 +160,38 @@ public class ProxyListAdapter extends ListAdapter<ProxyConfig, ProxyListAdapter.
                 tvActiveBadge.setBackgroundTintList(
                         ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.status_connected_bg)));
                 cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_primary));
-                cardView.setStrokeWidth((int) (2 * ctx.getResources().getDisplayMetrics().density));
+                cardView.setStrokeWidth((int) (2 * density));
             } else {
                 if (viewUntestedDot != null) viewUntestedDot.setVisibility(View.GONE);
                 tvActiveBadge.setVisibility(View.GONE);
-                cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_outline));
-                cardView.setStrokeWidth((int) (1 * ctx.getResources().getDisplayMetrics().density));
+                if (isPinned) {
+                    cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_secondary));
+                    cardView.setStrokeWidth((int) (1.5f * density));
+                } else {
+                    cardView.setStrokeColor(ContextCompat.getColor(ctx, R.color.md_theme_outline));
+                    cardView.setStrokeWidth((int) (1 * density));
+                }
+            }
+
+            if (btnPin != null) {
+                if (isPinned) {
+                    btnPin.setImageResource(R.drawable.ic_pin_filled);
+                    ImageViewCompat.setImageTintList(btnPin, ColorStateList.valueOf(
+                            ContextCompat.getColor(ctx, R.color.md_theme_primary)));
+                    btnPin.setAlpha(1.0f);
+                    btnPin.setContentDescription(ctx.getString(R.string.desc_unpin_proxy));
+                } else {
+                    btnPin.setImageResource(R.drawable.ic_pin_outline);
+                    ImageViewCompat.setImageTintList(btnPin, ColorStateList.valueOf(
+                            ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant)));
+                    btnPin.setAlpha(0.75f);
+                    btnPin.setContentDescription(ctx.getString(R.string.desc_pin_proxy));
+                }
+                btnPin.setOnClickListener(v -> listener.onTogglePinProxy(proxy));
+            }
+
+            if (tvPinnedBadge != null) {
+                tvPinnedBadge.setVisibility(isPinned ? View.VISIBLE : View.GONE);
             }
 
             // Auth badge

@@ -3,6 +3,7 @@ package com.example.data;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -12,15 +13,12 @@ import com.example.R;
 import com.example.ads.AdsConfigManager;
 import com.example.auth.AdminConfig;
 import com.example.auth.GoogleAuthManager;
-import android.text.TextUtils;
-
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
-import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QuerySnapshot;
 
 import java.util.ArrayList;
@@ -53,12 +51,6 @@ public final class AdminStatsRepository {
         private final String displayName;
         private final String email;
         private final int proxyCount;
-        private final int workingProxyCount;
-        private final int syncCount;
-        private final boolean firewallEnabled;
-        private final boolean privateRoutingEnabled;
-        private final String deviceModel;
-        private final String appVersion;
         private final long lastActiveMs;
         private final boolean admin;
 
@@ -67,24 +59,12 @@ public final class AdminStatsRepository {
                 String displayName,
                 String email,
                 int proxyCount,
-                int workingProxyCount,
-                int syncCount,
-                boolean firewallEnabled,
-                boolean privateRoutingEnabled,
-                String deviceModel,
-                String appVersion,
                 long lastActiveMs,
                 boolean admin) {
             this.uid = uid;
             this.displayName = displayName;
             this.email = email;
             this.proxyCount = proxyCount;
-            this.workingProxyCount = workingProxyCount;
-            this.syncCount = syncCount;
-            this.firewallEnabled = firewallEnabled;
-            this.privateRoutingEnabled = privateRoutingEnabled;
-            this.deviceModel = deviceModel;
-            this.appVersion = appVersion;
             this.lastActiveMs = lastActiveMs;
             this.admin = admin;
         }
@@ -93,124 +73,47 @@ public final class AdminStatsRepository {
         public String getDisplayName() { return displayName; }
         public String getEmail() { return email; }
         public int getProxyCount() { return proxyCount; }
-        public int getWorkingProxyCount() { return workingProxyCount; }
-        public int getSyncCount() { return syncCount; }
-        public boolean isFirewallEnabled() { return firewallEnabled; }
-        public boolean isPrivateRoutingEnabled() { return privateRoutingEnabled; }
-        public String getDeviceModel() { return deviceModel; }
-        public String getAppVersion() { return appVersion; }
         public long getLastActiveMs() { return lastActiveMs; }
         public boolean isAdmin() { return admin; }
-    }
-
-    public static final class SyncEventItem {
-        private final String id;
-        private final String userLabel;
-        private final String deviceModel;
-        private final int uploadedProxies;
-        private final int downloadedProxies;
-        private final int totalProxies;
-        private final String appVersion;
-        private final long createdAtMs;
-
-        public SyncEventItem(
-                String id,
-                String userLabel,
-                String deviceModel,
-                int uploadedProxies,
-                int downloadedProxies,
-                int totalProxies,
-                String appVersion,
-                long createdAtMs) {
-            this.id = id;
-            this.userLabel = userLabel;
-            this.deviceModel = deviceModel;
-            this.uploadedProxies = uploadedProxies;
-            this.downloadedProxies = downloadedProxies;
-            this.totalProxies = totalProxies;
-            this.appVersion = appVersion;
-            this.createdAtMs = createdAtMs;
-        }
-
-        public String getId() { return id; }
-        public String getUserLabel() { return userLabel; }
-        public String getDeviceModel() { return deviceModel; }
-        public int getUploadedProxies() { return uploadedProxies; }
-        public int getDownloadedProxies() { return downloadedProxies; }
-        public int getTotalProxies() { return totalProxies; }
-        public String getAppVersion() { return appVersion; }
-        public long getCreatedAtMs() { return createdAtMs; }
     }
 
     public static final class AdminDashboardData {
         private final int totalUsers;
         private final int activeUsers24h;
         private final int totalSyncedProxies;
-        private final int totalWorkingProxies;
-        private final int totalSyncRuns;
-        private final int firewallEnabledUsers;
-        private final int privateRoutingUsers;
-        private final int syncEvents24h;
         private final long fetchedAtMs;
         private final List<UserStatsItem> users;
-        private final List<SyncEventItem> recentSyncEvents;
         private final boolean adsEnabled;
 
         public AdminDashboardData(
                 int totalUsers,
                 int activeUsers24h,
                 int totalSyncedProxies,
-                int totalWorkingProxies,
-                int totalSyncRuns,
-                int firewallEnabledUsers,
-                int privateRoutingUsers,
-                int syncEvents24h,
                 long fetchedAtMs,
-                List<UserStatsItem> users,
-                List<SyncEventItem> recentSyncEvents) {
-            this(totalUsers, activeUsers24h, totalSyncedProxies, totalWorkingProxies, totalSyncRuns,
-                    firewallEnabledUsers, privateRoutingUsers, syncEvents24h, fetchedAtMs,
-                    users, recentSyncEvents, true);
+                List<UserStatsItem> users) {
+            this(totalUsers, activeUsers24h, totalSyncedProxies, fetchedAtMs, users, true);
         }
 
         public AdminDashboardData(
                 int totalUsers,
                 int activeUsers24h,
                 int totalSyncedProxies,
-                int totalWorkingProxies,
-                int totalSyncRuns,
-                int firewallEnabledUsers,
-                int privateRoutingUsers,
-                int syncEvents24h,
                 long fetchedAtMs,
                 List<UserStatsItem> users,
-                List<SyncEventItem> recentSyncEvents,
                 boolean adsEnabled) {
             this.totalUsers = totalUsers;
             this.activeUsers24h = activeUsers24h;
             this.totalSyncedProxies = totalSyncedProxies;
-            this.totalWorkingProxies = totalWorkingProxies;
-            this.totalSyncRuns = totalSyncRuns;
-            this.firewallEnabledUsers = firewallEnabledUsers;
-            this.privateRoutingUsers = privateRoutingUsers;
-            this.syncEvents24h = syncEvents24h;
             this.fetchedAtMs = fetchedAtMs;
             this.users = users;
-            this.recentSyncEvents = recentSyncEvents;
             this.adsEnabled = adsEnabled;
         }
 
         public int getTotalUsers() { return totalUsers; }
         public int getActiveUsers24h() { return activeUsers24h; }
         public int getTotalSyncedProxies() { return totalSyncedProxies; }
-        public int getTotalWorkingProxies() { return totalWorkingProxies; }
-        public int getTotalSyncRuns() { return totalSyncRuns; }
-        public int getFirewallEnabledUsers() { return firewallEnabledUsers; }
-        public int getPrivateRoutingUsers() { return privateRoutingUsers; }
-        public int getSyncEvents24h() { return syncEvents24h; }
         public long getFetchedAtMs() { return fetchedAtMs; }
         public List<UserStatsItem> getUsers() { return users; }
-        public List<SyncEventItem> getRecentSyncEvents() { return recentSyncEvents; }
         public boolean isAdsEnabled() { return adsEnabled; }
     }
 
@@ -281,7 +184,6 @@ public final class AdminStatsRepository {
                     Map<String, AdminConfig.RbacAccess> rolesByUid = new HashMap<>();
                     rolesByUid.put(currentUid, access);
                     List<UserStatsItem> userItems = new ArrayList<>();
-                    List<SyncEventItem> eventItems = new ArrayList<>();
 
                     try {
                         if (access.isAdmin()) {
@@ -310,25 +212,12 @@ public final class AdminStatsRepository {
                             boolean isDashboardRole = userRole != null && userRole.canAccessAdminDashboard();
                             userItems.add(parseUserDoc(doc, isDashboardRole));
                         }
-
-                        currentPath = "sync_events";
-                        QuerySnapshot eventsSnapshot = Tasks.await(
-                                db.collection("sync_events")
-                                        .orderBy("createdAt", Query.Direction.DESCENDING)
-                                        .limit(30)
-                                        .get(),
-                                10L,
-                                TimeUnit.SECONDS
-                        );
-                        for (DocumentSnapshot doc : eventsSnapshot.getDocuments()) {
-                            eventItems.add(parseEventDoc(doc));
-                        }
-                    } catch (Exception telemetryError) {
-                        if (FirestoreErrorHelper.isTransientRetryable(telemetryError)) {
-                            throw telemetryError;
+                    } catch (Exception statsError) {
+                        if (FirestoreErrorHelper.isTransientRetryable(statsError)) {
+                            throw statsError;
                         }
                         FirestoreErrorHelper.handleFirestoreError(
-                                telemetryError,
+                                statsError,
                                 FirestoreErrorHelper.OperationType.LIST,
                                 currentPath
                         );
@@ -336,7 +225,6 @@ public final class AdminStatsRepository {
 
                     AdminDashboardData dashboardData = aggregateStats(
                             userItems,
-                            eventItems,
                             System.currentTimeMillis(),
                             adsEnabled
                     );
@@ -406,7 +294,6 @@ public final class AdminStatsRepository {
             Map<String, AdminConfig.RbacAccess> rolesByUid = new HashMap<>();
             rolesByUid.put(currentUid, access);
             List<UserStatsItem> userItems = new ArrayList<>();
-            List<SyncEventItem> eventItems = new ArrayList<>();
 
             try {
                 if (access.isAdmin()) {
@@ -428,20 +315,9 @@ public final class AdminStatsRepository {
                     boolean isDashboardRole = userRole != null && userRole.canAccessAdminDashboard();
                     userItems.add(parseUserDocFromRest(doc, isDashboardRole));
                 }
-
-                currentPath = "sync_events";
-                List<FirestoreRestClient.RestDocument> eventDocs =
-                        FirestoreRestClient.listDocuments(appCtx, currentUser, currentPath);
-                for (FirestoreRestClient.RestDocument doc : eventDocs) {
-                    eventItems.add(parseEventDocFromRest(doc));
-                }
-                Collections.sort(eventItems, (a, b) -> Long.compare(b.getCreatedAtMs(), a.getCreatedAtMs()));
-                if (eventItems.size() > 30) {
-                    eventItems = new ArrayList<>(eventItems.subList(0, 30));
-                }
-            } catch (Exception telemetryError) {
+            } catch (Exception statsError) {
                 FirestoreErrorHelper.handleFirestoreError(
-                        telemetryError,
+                        statsError,
                         FirestoreErrorHelper.OperationType.LIST,
                         currentPath
                 );
@@ -449,7 +325,6 @@ public final class AdminStatsRepository {
 
             AdminDashboardData dashboardData = aggregateStats(
                     userItems,
-                    eventItems,
                     System.currentTimeMillis(),
                     adsEnabled
             );
@@ -476,113 +351,58 @@ public final class AdminStatsRepository {
     @NonNull
     public static AdminDashboardData aggregateStats(
             @NonNull List<UserStatsItem> users,
-            @NonNull List<SyncEventItem> events,
             long nowMs) {
-        return aggregateStats(users, events, nowMs, true);
+        return aggregateStats(users, nowMs, true);
     }
 
     @VisibleForTesting
     @NonNull
     public static AdminDashboardData aggregateStats(
             @NonNull List<UserStatsItem> users,
-            @NonNull List<SyncEventItem> events,
             long nowMs,
             boolean adsEnabled) {
         long cutoff24h = nowMs - DAY_MS;
 
         int active24h = 0;
         int totalProxies = 0;
-        int totalWorking = 0;
-        int totalSyncs = 0;
-        int firewallUsers = 0;
-        int privateRoutingUsers = 0;
 
         for (UserStatsItem u : users) {
             if (u.getLastActiveMs() >= cutoff24h) {
                 active24h++;
             }
             totalProxies += Math.max(0, u.getProxyCount());
-            totalWorking += Math.max(0, u.getWorkingProxyCount());
-            totalSyncs += Math.max(0, u.getSyncCount());
-            if (u.isFirewallEnabled()) {
-                firewallUsers++;
-            }
-            if (u.isPrivateRoutingEnabled()) {
-                privateRoutingUsers++;
-            }
-        }
-
-        int syncEvents24h = 0;
-        for (SyncEventItem e : events) {
-            if (e.getCreatedAtMs() >= cutoff24h) {
-                syncEvents24h++;
-            }
         }
 
         List<UserStatsItem> sortedUsers = new ArrayList<>(users);
         Collections.sort(sortedUsers, (a, b) -> Long.compare(b.getLastActiveMs(), a.getLastActiveMs()));
 
-        List<SyncEventItem> sortedEvents = new ArrayList<>(events);
-        Collections.sort(sortedEvents, (a, b) -> Long.compare(b.getCreatedAtMs(), a.getCreatedAtMs()));
-
         return new AdminDashboardData(
                 sortedUsers.size(),
                 active24h,
                 totalProxies,
-                totalWorking,
-                totalSyncs,
-                firewallUsers,
-                privateRoutingUsers,
-                syncEvents24h,
                 nowMs,
                 Collections.unmodifiableList(sortedUsers),
-                Collections.unmodifiableList(sortedEvents),
                 adsEnabled
         );
     }
 
     private static UserStatsItem parseUserDoc(@NonNull DocumentSnapshot doc, boolean isDashboardAdmin) {
         String uid = nonNull(doc.getString("userId"), doc.getId());
-        String displayName = nonNull(doc.getString("displayName"), "User");
+        String displayName = nonNull(doc.getString("displayName"), "");
         String email = nonNull(doc.getString("email"), "");
         int proxyCount = getInt(doc, "proxyCount");
-        int workingCount = getInt(doc, "workingProxyCount");
-        int syncCount = getInt(doc, "syncCount");
-        boolean firewall = Boolean.TRUE.equals(doc.getBoolean("firewallEnabled"));
-        boolean privateRouting = Boolean.TRUE.equals(doc.getBoolean("privateRoutingEnabled"));
-        String device = nonNull(doc.getString("lastDeviceModel"), "");
-        String appVersion = nonNull(doc.getString("appVersion"), "");
 
-        long lastSyncMs = getTimestampMs(doc, "lastSyncAt");
         long updatedMs = getTimestampMs(doc, "updatedAt");
-        long lastActiveMs = Math.max(lastSyncMs, updatedMs);
+        long lastSyncMs = getTimestampMs(doc, "lastSyncAt");
+        long lastActiveMs = Math.max(updatedMs, lastSyncMs);
 
         return new UserStatsItem(
                 uid,
                 displayName,
                 email,
                 proxyCount,
-                workingCount,
-                syncCount,
-                firewall,
-                privateRouting,
-                device,
-                appVersion,
                 lastActiveMs,
                 isDashboardAdmin
-        );
-    }
-
-    private static SyncEventItem parseEventDoc(@NonNull DocumentSnapshot doc) {
-        return new SyncEventItem(
-                doc.getId(),
-                nonNull(doc.getString("userLabel"), "User"),
-                nonNull(doc.getString("deviceModel"), ""),
-                getInt(doc, "uploadedProxies"),
-                getInt(doc, "downloadedProxies"),
-                getInt(doc, "totalProxies"),
-                nonNull(doc.getString("appVersion"), ""),
-                getTimestampMs(doc, "createdAt")
         );
     }
 
@@ -590,46 +410,21 @@ public final class AdminStatsRepository {
             @NonNull FirestoreRestClient.RestDocument doc,
             boolean isDashboardAdmin) {
         String uid = nonNull(doc.getString("userId"), doc.getId());
-        String displayName = nonNull(doc.getString("displayName"), "User");
+        String displayName = nonNull(doc.getString("displayName"), "");
         String email = nonNull(doc.getString("email"), "");
         int proxyCount = doc.getInt("proxyCount");
-        int workingCount = doc.getInt("workingProxyCount");
-        int syncCount = doc.getInt("syncCount");
-        boolean firewall = Boolean.TRUE.equals(doc.getBoolean("firewallEnabled"));
-        boolean privateRouting = Boolean.TRUE.equals(doc.getBoolean("privateRoutingEnabled"));
-        String device = nonNull(doc.getString("lastDeviceModel"), "");
-        String appVersion = nonNull(doc.getString("appVersion"), "");
 
-        long lastSyncMs = doc.getTimestampMs("lastSyncAt");
         long updatedMs = doc.getTimestampMs("updatedAt");
-        long lastActiveMs = Math.max(lastSyncMs, updatedMs);
+        long lastSyncMs = doc.getTimestampMs("lastSyncAt");
+        long lastActiveMs = Math.max(updatedMs, lastSyncMs);
 
         return new UserStatsItem(
                 uid,
                 displayName,
                 email,
                 proxyCount,
-                workingCount,
-                syncCount,
-                firewall,
-                privateRouting,
-                device,
-                appVersion,
                 lastActiveMs,
                 isDashboardAdmin
-        );
-    }
-
-    private static SyncEventItem parseEventDocFromRest(@NonNull FirestoreRestClient.RestDocument doc) {
-        return new SyncEventItem(
-                doc.getId(),
-                nonNull(doc.getString("userLabel"), "User"),
-                nonNull(doc.getString("deviceModel"), ""),
-                doc.getInt("uploadedProxies"),
-                doc.getInt("downloadedProxies"),
-                doc.getInt("totalProxies"),
-                nonNull(doc.getString("appVersion"), ""),
-                doc.getTimestampMs("createdAt")
         );
     }
 

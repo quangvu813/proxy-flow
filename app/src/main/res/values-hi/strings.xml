@@ -297,7 +297,7 @@
     <string name="lang_portuguese">Português (पुर्तगाली)</string>
     <string name="lang_system">सिस्टम भाषा का पालन करें</string>
     <string name="setting_auto_stop_title">स्वतः रोकें</string>
-    <string name="setting_auto_stop_subtitle">कनेक्शन कटने पर सेवा स्वतः बंद करें</string>
+    <string name="setting_auto_stop_subtitle">प्रॉक्सी कनेक्शन कटने पर स्वतः बंद करें</string>
     <string name="settings_group_appearance">दिखावट</string>
     <string name="settings_group_proxy">प्रॉक्सी</string>
     <string name="setting_theme_label">थीम</string>
@@ -324,6 +324,23 @@
     <string name="settings_group_firewall">फ़ायरवॉल</string>
     <string name="setting_firewall_enable_title">फ़ायरवॉल सक्षम करें</string>
     <string name="setting_firewall_enable_subtitle">कुछ ऐप्स को इंटरनेट एक्सेस करने से रोकें</string>
+    <string name="setting_firewall_enable_subtitle_count">कुछ ऐप्स को इंटरनेट एक्सेस करने से रोकें (%1$d ऐप्स ब्लॉक)</string>
+    <string name="firewall_selected_apps_count">इंटरनेट ब्लॉक करने के लिए %1$d ऐप्स चुने गए</string>
+    <string name="msg_firewall_apps_saved">फ़ायरवॉल सेटिंग्स सहेजी गईं</string>
+    <string name="badge_firewall_blocked">ब्लॉक</string>
+    <string name="setting_firewall_blocked_apps_title">इंटरनेट ब्लॉक सूची</string>
+    <string name="setting_firewall_apps_disabled_sub">ब्लॉक सूची में ऐप्स जोड़ने के लिए फ़ायरवॉल सक्षम करें</string>
+    <string name="setting_firewall_apps_empty_sub">कोई ऐप नहीं • ऐप्स जोड़ने के लिए टैप करें</string>
+    <string name="setting_firewall_apps_count_sub">%1$d ऐप्स के लिए इंटरनेट ब्लॉक है</string>
+    <string name="setting_firewall_apps_paused_sub">सूची में %1$d ऐप्स (रोका गया)</string>
+    <string name="firewall_apps_summary_header">सूची में %1$d / %2$d ऐप्स ब्लॉक हैं</string>
+    <string name="empty_firewall_blocked_apps">ब्लॉक सूची में कोई ऐप नहीं है।\nजोड़ने के लिए नीचे \"ऐप जोड़ें\" पर टैप करें।</string>
+    <string name="action_add_firewall_app">ऐप जोड़ें</string>
+    <string name="action_remove_blocked_app">ब्लॉक सूची से हटाएं</string>
+    <string name="status_firewall_app_blocking">इंटरनेट ब्लॉक</string>
+    <string name="status_firewall_app_paused">रोका गया</string>
+    <string name="msg_firewall_apps_added">ब्लॉक सूची में %1$d ऐप्स जोड़े गए</string>
+    <string name="msg_firewall_app_removed">%1$s को ब्लॉक सूची से हटाया गया</string>
     <string name="setting_firewall_rules_title">फ़ायरवॉल नियम</string>
     <string name="setting_firewall_rules_default_sub">नियम 1 कॉन्फ़िगर करें</string>
     <string name="setting_firewall_rules_summary_single">%1$s कॉन्फ़िगर करें</string>
@@ -359,7 +376,7 @@
     <string name="empty_firewall_rules">कोई फ़ायरवॉल नियम कॉन्फ़िगर नहीं है।\nबनाने के लिए \"नियम जोड़ें\" पर टैप करें।</string>
     <string name="title_pick_blocked_apps">इंटरनेट ब्लॉक करने के लिए ऐप्स चुनें</string>
     <string name="action_done">हो गया</string>
-    <string name="log_firewall_toggled_on">फ़ायरवॉल सक्षम (%1$d सक्रिय नियम)</string>
+    <string name="log_firewall_toggled_on">फ़ायरवॉल सक्षम (%1$d ऐप्स ब्लॉक)</string>
     <string name="log_firewall_toggled_off">फ़ायरवॉल अक्षम</string>
     <string name="log_firewall_blocked_request">फ़ायरवॉल ने %1$s को %2$s तक पहुंचने से रोका</string>
 
@@ -421,10 +438,6 @@
     <string name="msg_notif_permission_required">VPN स्थिति, काउंटडाउन और अलर्ट दिखाने के लिए सूचना अनुमति आवश्यक है।</string>
     <string name="action_grant_permission">अनुमति दें</string>
     <string name="msg_notif_permission_denied">सूचना अनुमति अस्वीकृत</string>
-    <string name="action_test_notification">परीक्षण सूचना भेजें</string>
-    <string name="msg_test_notification_sent">परीक्षण सूचना भेजी गई</string>
-    <string name="notif_test_title">TopProxy परीक्षण सूचना</string>
-    <string name="notif_test_body">सूचनाएं और VPN काउंटडाउन अलर्ट ठीक से काम कर रहे हैं।</string>
 
     <!-- Google-Only Login -->
     <string name="action_login">लॉग इन</string>
@@ -522,4 +535,76 @@
     <string name="msg_proxy_selected">प्रॉक्सी चुना गया: %1$s</string>
     <string name="msg_empty_proxy_picker">अभी कोई प्रॉक्सी सहेजा नहीं गया है। कनेक्ट करने के लिए प्रॉक्सी जोड़ें।</string>
     <string name="cd_select_active_proxy">सक्रिय प्रॉक्सी चुनें या बदलें</string>
+
+    <!-- Battery Saver -->
+    <string name="settings_group_battery_saver">बैटरी सेवर</string>
+    <string name="setting_battery_mode_title">मोड चुनें</string>
+    <string name="setting_battery_desc_title">बैटरी सेवर विवरण</string>
+    <string name="setting_battery_desc_subtitle">केवल लॉग, भेजने/प्राप्त करने की गति माप और स्थिति अपडेट को अनुकूलित करता है; इंटरनेट गति पर कोई प्रभाव नहीं (डिफ़ॉल्ट: Balance)।</string>
+    <string name="title_battery_mode_dialog">बैटरी सेवर मोड चुनें</string>
+    <string name="battery_mode_perform">Perform</string>
+    <string name="battery_mode_balance">Balance (डिफ़ॉल्ट)</string>
+    <string name="battery_mode_saver">Saver Battery</string>
+    <string name="battery_mode_perform_desc">हर 1 सेकंड में गति माप और पूर्ण DNS व कनेक्शन लॉग। अधिकतम इंटरनेट गति।</string>
+    <string name="battery_mode_balance_desc">हर 2 सेकंड में गति माप और कम दोहराव वाले लॉग। पूर्ण इंटरनेट गति के साथ संतुलित बैटरी।</string>
+    <string name="battery_mode_saver_desc">हर 5 सेकंड में गति माप और केवल आवश्यक लॉग। इंटरनेट गति बिना किसी कमी के बनी रहती है।</string>
+    <string name="battery_mode_perform_summary">Perform • 1s गति माप व पूर्ण लॉग</string>
+    <string name="battery_mode_balance_summary">Balance (डिफ़ॉल्ट) • संतुलित 2s माप</string>
+    <string name="battery_mode_saver_summary">Saver Battery • 5s माप व न्यूनतम लॉग</string>
+    <string name="desc_battery_saver_dialog">बैटरी सेवर केवल बैकग्राउंड लॉगिंग, पैकेट जांच और गति माप अंतराल को अनुकूलित करता है।\n\nतीनों मोड में इंटरनेट और प्रॉक्सी गति हमेशा पूर्ण रहती है (डिफ़ॉल्ट: Balance):\n\n• Perform: हर 1s माप और पूर्ण विवरण लॉग।\n• Balance (डिफ़ॉल्ट): हर 2s माप और संतुलित लॉग।\n• Saver Battery: हर 5s माप और केवल आवश्यक कनेक्शन व त्रुटि लॉग।</string>
+    <string name="msg_battery_mode_saved">बैटरी सेवर मोड चुना गया: %1$s</string>
+    <string name="log_battery_mode_changed">बैटरी सेवर मोड %1$s में बदला गया</string>
+
+    <!-- System Advanced Notification & VPN Settings -->
+    <string name="setting_notif_advanced_title">उन्नत सेटिंग्स</string>
+    <string name="setting_notif_advanced_subtitle">इस ऐप के लिए सीधे फ़ोन की सिस्टम सूचना सेटिंग्स खोलें</string>
+    <string name="desc_vpn_timer_dialog">VPN के अपने आप बंद होने का समय चुनें या कस्टम मिनट दर्ज करें।</string>
+    <string name="action_go_to_advanced_settings">उन्नत सेटिंग्स पर जाएं</string>
+    <string name="msg_cannot_open_system_settings">इस डिवाइस पर सिस्टम सेटिंग्स नहीं खोली जा सकीं</string>
+
+    <!-- Proxy Pinning -->
+    <string name="desc_pin_proxy">प्रॉक्सी को शीर्ष पर पिन करें</string>
+    <string name="desc_unpin_proxy">प्रॉक्सी अनपिन करें</string>
+    <string name="badge_pinned_proxy">पिन किया गया</string>
+    <string name="filter_pinned">पिन किए गए</string>
+    <string name="msg_proxy_pinned">%1$s को सूची में शीर्ष पर पिन किया गया</string>
+    <string name="msg_proxy_unpinned">%1$s को अनपिन किया गया</string>
+
+    <!-- Realtime Database Proxy Backup -->
+    <string name="action_sync_across_devices">वर्तमान प्रॉक्सी सूची क्लाउड में सहेजें</string>
+    <string name="action_syncing_devices">क्लाउड में सहेजा जा रहा है…</string>
+    <string name="label_last_sync_at">क्लाउड में अंतिम बार सहेजा गया: %1$s</string>
+    <string name="label_never_synced">प्रॉक्सी सूची अभी तक क्लाउड में सहेजी नहीं गई है</string>
+    <string name="msg_sync_success">सूची में %1$d प्रॉक्सी सहेजे गए</string>
+    <string name="msg_sync_failed">प्रॉक्सी सूची सहेजने में विफल: %1$s</string>
+    <string name="msg_sync_requires_login">क्लाउड में प्रॉक्सी सूची सहेजने के लिए कृपया Google से साइन इन करें</string>
+    <string name="log_cloud_sync_done">सूची में %1$d प्रॉक्सी सहेजे गए</string>
+    <string name="msg_rtdb_not_found">Firebase Console में Realtime Database नहीं मिला</string>
+    <string name="title_confirm_save_cloud_proxies">प्रॉक्सी सूची क्लाउड में सहेजें</string>
+    <string name="msg_confirm_save_cloud_proxies">सभी वर्तमान प्रॉक्सी क्लाउड में सहेजें? पुरानी सूची को आपकी वर्तमान सूची से बदल दिया जाएगा। क्या आप सहेजना चाहते हैं?</string>
+    <string name="action_yes">हाँ</string>
+    <string name="action_no">नहीं</string>
+
+    <!-- Proxy Cloud Tab & Status Filter -->
+    <string name="filter_cloud">क्लाउड</string>
+    <string name="action_filter">फ़िल्टर</string>
+    <string name="action_filter_active">फ़िल्टर (%1$d)</string>
+    <string name="desc_status_filter_button">स्थिति के अनुसार प्रॉक्सी फ़िल्टर करें</string>
+    <string name="title_filter_proxy_status">प्रॉक्सी स्थिति से फ़िल्टर करें</string>
+    <string name="desc_filter_proxy_status">फ़िल्टर करने के लिए एक या अधिक स्थितियां चुनें, या सभी देखने के लिए फ़िल्टर हटाएं दबाएं।</string>
+    <string name="filter_status_active">सक्रिय</string>
+    <string name="filter_status_error">त्रुटि</string>
+    <string name="filter_status_unverified">असत्यापित</string>
+    <string name="action_clear_filter">फ़िल्टर हटाएं</string>
+    <string name="action_apply_filter">लागू करें</string>
+    <string name="msg_cloud_proxies_loading">क्लाउड से प्रॉक्सी लोड हो रहे हैं...</string>
+    <string name="msg_cloud_proxies_count">क्लाउड: %1$d प्रॉक्सी</string>
+    <string name="msg_cloud_proxies_empty">क्लाउड में अभी कोई प्रॉक्सी सहेजा नहीं गया है</string>
+    <string name="msg_cloud_proxies_requires_login">क्लाउड प्रॉक्सी लोड करने के लिए Google से साइन इन करें</string>
+    <string name="action_cloud_save_local">डिवाइस में सहेजें</string>
+    <string name="action_sign_in">साइन इन</string>
+    <string name="action_refresh">रीफ़्रेश</string>
+    <string name="msg_cloud_imported_count">%1$d क्लाउड प्रॉक्सी डिवाइस में सहेजे गए</string>
+    <string name="msg_cloud_all_already_local">सभी क्लाउड प्रॉक्सी पहले से आपकी सूची में हैं</string>
+    <string name="msg_cloud_proxy_deleted">क्लाउड सूची से प्रॉक्सी हटाया गया</string>
 </resources>

@@ -148,4 +148,22 @@ public class NotificationsTest {
         assertEquals("01:02:03", ProxyNotificationManager.formatRemainingCountdown(3723));
         assertEquals("00:00", ProxyNotificationManager.formatRemainingCountdown(-5));
     }
+
+    @Test
+    public void notificationsSettingsActivity_advancedRowOpensSystemAppNotificationSettings() {
+        NotificationsSettingsActivity activity = Robolectric.buildActivity(NotificationsSettingsActivity.class)
+                .setup()
+                .get();
+
+        android.view.View rowAdvanced = activity.findViewById(R.id.row_notif_advanced_settings);
+        assertNotNull(rowAdvanced);
+        assertTrue(rowAdvanced.isClickable());
+
+        rowAdvanced.performClick();
+
+        android.content.Intent started = org.robolectric.Shadows.shadowOf(activity).getNextStartedActivity();
+        assertNotNull(started);
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, started.getAction());
+        assertEquals(activity.getPackageName(), started.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE));
+    }
 }

@@ -245,29 +245,21 @@ public class GoogleLoginTest {
     }
 
     @Test
-    public void adminStatsRepository_aggregatesUsersAndSyncEventsAccurately() {
+    public void adminStatsRepository_aggregatesMinimalUsersAccurately() {
         long now = 1_750_000_000_000L;
         java.util.List<com.example.data.AdminStatsRepository.UserStatsItem> users = java.util.Arrays.asList(
                 new com.example.data.AdminStatsRepository.UserStatsItem(
-                        "rbac_admin_1", "Admin", "a@b.com", 5, 4, 3, true, true, "Pixel 8", "3.6", now - 3600_000L, true),
+                        "rbac_admin_1", "", "", 5, now - 3600_000L, true),
                 new com.example.data.AdminStatsRepository.UserStatsItem(
-                        "user_2", "User 2", "u2@b.com", 2, 1, 1, false, false, "Galaxy S24", "3.6", now - 100_000_000L, false)
-        );
-        java.util.List<com.example.data.AdminStatsRepository.SyncEventItem> events = java.util.Collections.singletonList(
-                new com.example.data.AdminStatsRepository.SyncEventItem("evt_1", "Admin", "Pixel 8", 2, 1, 5, "3.6", now - 1800_000L)
+                        "user_2", "", "", 2, now - 100_000_000L, false)
         );
 
         com.example.data.AdminStatsRepository.AdminDashboardData data =
-                com.example.data.AdminStatsRepository.aggregateStats(users, events, now);
+                com.example.data.AdminStatsRepository.aggregateStats(users, now);
 
         assertEquals(2, data.getTotalUsers());
         assertEquals(1, data.getActiveUsers24h());
         assertEquals(7, data.getTotalSyncedProxies());
-        assertEquals(5, data.getTotalWorkingProxies());
-        assertEquals(4, data.getTotalSyncRuns());
-        assertEquals(1, data.getFirewallEnabledUsers());
-        assertEquals(1, data.getPrivateRoutingUsers());
-        assertEquals(1, data.getSyncEvents24h());
     }
 
     @Test
@@ -340,8 +332,16 @@ public class GoogleLoginTest {
     }
 
     @Test
-    public void cloudSyncManager_initializesNamedFirestoreInstanceCleanly() {
+    public void cloudSyncManager_initializesNamedFirestoreAndRealtimeDatabaseCleanly() {
         Context context = ApplicationProvider.getApplicationContext();
+        assertEquals(
+                "ai-studio-android-proxyflo-e7f68697-8a59-4af7-8ce4-f484bb68baf9",
+                context.getString(R.string.firestore_database_id)
+        );
+        assertEquals(
+                "https://keen-incline-470700-p4-default-rtdb.asia-southeast1.firebasedatabase.app",
+                context.getString(R.string.realtime_database_url)
+        );
         com.google.firebase.firestore.FirebaseFirestore db =
                 com.example.data.CloudSyncManager.getFirestore(context);
         assertNotNull(
@@ -350,6 +350,25 @@ public class GoogleLoginTest {
                 db
         );
         assertEquals("", com.example.data.CloudSyncManager.getLastFirestoreInitError());
+
+        com.google.firebase.database.FirebaseDatabase rtdb =
+                com.example.data.CloudSyncManager.getRealtimeDatabase(context);
+        assertNotNull(
+                "Realtime Database instance should initialize cleanly: "
+                        + com.example.data.CloudSyncManager.getLastRealtimeInitError(),
+                rtdb
+        );
+        assertEquals("", com.example.data.CloudSyncManager.getLastRealtimeInitError());
+
+        GoogleLoginActivity activity = Robolectric.buildActivity(GoogleLoginActivity.class)
+                .setup()
+                .get();
+        MaterialButton btnSaveCloud = activity.findViewById(R.id.btn_sync_devices);
+        assertNotNull(btnSaveCloud);
+        assertEquals(
+                activity.getString(R.string.action_sync_across_devices),
+                btnSaveCloud.getText().toString()
+        );
     }
 
     @Test
@@ -491,5 +510,63 @@ public class GoogleLoginTest {
         AdminConfig.RbacAccess rbac = AdminConfig.RbacAccess.fromRestDocument("admin_uid_1", parsedDoc);
         assertTrue(rbac.isAdmin());
         assertTrue(rbac.canAccessAdminDashboard());
+    }
+
+    @Test
+    public void googleLoginActivity_saveCloudProxies_showsOverwriteConfirmDialogAndFormatsCountMessage() {
+        GoogleLoginActivity activity = Robolectric.buildActivity(GoogleLoginActivity.class)
+                .setup()
+                .get();
+
+        activity.renderSignedInAccountForUi("uid_test_save", "Tester", "tester@example.com", true, 0L);
+
+        MaterialButton btnSaveCloud = activity.findViewById(R.id.btn_sync_devices);
+        assertNotNull(btnSaveCloud);
+        btnSaveCloud.performClick();
+
+        android.app.Dialog latestDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertNotNull("Confirmation dialog should be shown when Save button is clicked", latestDialog);
+        assertTrue(latestDialog.isShowing());
+        assertTrue(latestDialog instanceof androidx.appcompat.app.AlertDialog);
+
+        androidx.appcompat.app.AlertDialog alertDialog = (androidx.appcompat.app.AlertDialog) latestDialog;
+        TextView messageView = alertDialog.findViewById(android.R.id.message);
+        assertNotNull(messageView);
+        assertEquals(
+                activity.getString(R.string.msg_confirm_save_cloud_proxies),
+                messageView.getText().toString()
+        );
+
+        android.widget.Button yesButton = alertDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+        android.widget.Button noButton = alertDialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE);
+        assertNotNull(yesButton);
+        assertNotNull(noButton);
+        assertEquals(activity.getString(R.string.action_yes), yesButton.getText().toString());
+        assertEquals(activity.getString(R.string.action_no), noButton.getText().toString());
+
+        // Clicking "No" dismisses dialog without entering syncing/loading state
+        noButton.performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(alertDialog.isShowing());
+        assertEquals(
+                activity.getString(R.string.action_sync_across_devices),
+                btnSaveCloud.getText().toString()
+        );
+        assertTrue(btnSaveCloud.isEnabled());
+
+        // Verify exact Vietnamese and English completion message format
+        android.content.res.Configuration viConfig = new android.content.res.Configuration(
+                activity.getResources().getConfiguration()
+        );
+        viConfig.setLocale(new java.util.Locale("vi"));
+        Context viContext = activity.createConfigurationContext(viConfig);
+        assertEquals(
+                "Đã lưu 5 proxy vào danh sách",
+                viContext.getString(R.string.msg_sync_success, 5)
+        );
+        assertEquals(
+                "Saved 5 proxies to list",
+                activity.getString(R.string.msg_sync_success, 5)
+        );
     }
 }
