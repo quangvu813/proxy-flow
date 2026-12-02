@@ -32,7 +32,6 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.R;
-import com.example.ads.AppOpenAdManager;
 import com.example.auth.GoogleAuthManager;
 import com.example.data.CloudSyncManager;
 import com.example.data.ProxyFileHelper;
@@ -69,7 +68,6 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
     private ProxyListAdapter adapter;
     private final ExecutorService fileIoExecutor = Executors.newSingleThreadExecutor();
 
-    private static final String BUY_PROXY_URL = "https://topproxy.vn/";
     private static final int TAB_ALL = 0;
     private static final int TAB_PINNED = 1;
     private static final int TAB_CLOUD = 2;
@@ -505,13 +503,7 @@ public class ProxyListFragment extends Fragment implements ProxyListAdapter.OnPr
     }
 
     private void openBuyProxyPage() {
-        try {
-            AppOpenAdManager.getInstance(requireContext()).suppressNextForegroundOpen();
-            Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(BUY_PROXY_URL));
-            startActivity(browserIntent);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(requireContext(), R.string.msg_no_browser_found, Toast.LENGTH_SHORT).show();
-        }
+        startActivity(new Intent(requireContext(), BuyProxyActivity.class));
     }
 
     private void openAddEditProxyScreen(long proxyId) {

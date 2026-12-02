@@ -8,6 +8,7 @@ import com.example.auth.AdminConfig;
 import com.example.auth.AdminConfig.RbacAccess;
 import com.example.data.AdminStatsRepository;
 import com.example.data.AdminStatsRepository.AdminDashboardData;
+import com.example.data.AdminStatsRepository.AdminRoleItem;
 import com.example.data.AdminStatsRepository.UserStatsItem;
 import com.example.data.CloudSyncManager;
 import com.example.model.ProxyConfig;
@@ -17,6 +18,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -103,8 +105,54 @@ public class AdminAndSyncLogicTest {
 
         assertEquals(2, data.getTotalUsers());
         assertEquals(1, data.getActiveUsers24h());
+        assertEquals(1, data.getOfflineUsersCount());
         assertEquals(7, data.getTotalSyncedProxies());
         assertEquals("rbac_admin_1", data.getUsers().get(0).getUid());
+    }
+
+    @Test
+    public void adminStatsRepository_filtersActiveOfflineUsersAndBuildsSortedAdminRoles() {
+        long now = 1_750_000_000_000L;
+        UserStatsItem activeAdmin = new UserStatsItem("uid_admin", "Nguyen Admin", "admin@topproxy.vn", 6, now - 1_000_000L, true);
+        UserStatsItem offlineMod = new UserStatsItem("uid_mod", "Tran Mod", "mod@topproxy.vn", 2, now - 200_000_000L, true);
+        UserStatsItem neverSynced = new UserStatsItem("uid_idle", "Le User", "idle@example.com", 0, 0L, false);
+        List<UserStatsItem> users = Arrays.asList(activeAdmin, offlineMod, neverSynced);
+
+        assertTrue(activeAdmin.isActiveWithin24h(now));
+        assertFalse(offlineMod.isActiveWithin24h(now));
+        assertFalse(neverSynced.isActiveWithin24h(now));
+
+        assertEquals(3, AdminStatsRepository.filterUsers(users, AdminStatsRepository.USER_FILTER_ALL, "", now).size());
+        List<UserStatsItem> activeList = AdminStatsRepository.filterUsers(users, AdminStatsRepository.USER_FILTER_USING, "", now);
+        assertEquals(1, activeList.size());
+        assertEquals("uid_admin", activeList.get(0).getUid());
+
+        List<UserStatsItem> offlineList = AdminStatsRepository.filterUsers(users, AdminStatsRepository.USER_FILTER_OFFLINE, "", now);
+        assertEquals(2, offlineList.size());
+
+        List<UserStatsItem> searchByUid = AdminStatsRepository.filterUsers(users, AdminStatsRepository.USER_FILTER_OFFLINE, "uid_idle", now);
+        assertEquals(1, searchByUid.size());
+        assertEquals("uid_idle", searchByUid.get(0).getUid());
+
+        Map<String, RbacAccess> rolesMap = new HashMap<>();
+        rolesMap.put("uid_admin", RbacAccess.fromRaw("uid_admin", "admin", true, Collections.singletonList("*")));
+        rolesMap.put("uid_mod", RbacAccess.fromRaw("uid_mod", "moderator", false, Collections.singletonList(AdminConfig.PERM_ADMIN_USERS_LIST)));
+
+        List<AdminRoleItem> builtRoles = AdminStatsRepository.buildAdminRoleItems(rolesMap, users);
+        AdminDashboardData data = AdminStatsRepository.aggregateStats(users, builtRoles, now, true);
+
+        assertEquals(1, data.getActiveUsers24h());
+        assertEquals(2, data.getOfflineUsersCount());
+        assertEquals(2, data.getAdminRoles().size());
+        assertEquals(1, data.getActiveAdminCount());
+        assertEquals("uid_admin", data.getAdminRoles().get(0).getUid());
+        assertEquals("Nguyen Admin", data.getAdminRoles().get(0).getDisplayName());
+        assertEquals(6, data.getAdminRoles().get(0).getProxyCount());
+
+        assertEquals(1, AdminStatsRepository.filterAdminRoles(data.getAdminRoles(), AdminStatsRepository.ROLE_FILTER_ACTIVE).size());
+        List<AdminRoleItem> disabledRoles = AdminStatsRepository.filterAdminRoles(data.getAdminRoles(), AdminStatsRepository.ROLE_FILTER_DISABLED);
+        assertEquals(1, disabledRoles.size());
+        assertEquals("uid_mod", disabledRoles.get(0).getUid());
     }
 
     @Test

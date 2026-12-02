@@ -75,6 +75,49 @@ public final class AdminStatsRepository {
         public int getProxyCount() { return proxyCount; }
         public long getLastActiveMs() { return lastActiveMs; }
         public boolean isAdmin() { return admin; }
+
+        public boolean isActiveWithin24h(long nowMs) {
+            return lastActiveMs > 0L && lastActiveMs >= nowMs - DAY_MS;
+        }
+    }
+
+    public static final class AdminRoleItem {
+        private final String uid;
+        private final String displayName;
+        private final String email;
+        private final String role;
+        private final boolean active;
+        private final List<String> permissions;
+        private final int proxyCount;
+        private final long lastActiveMs;
+
+        public AdminRoleItem(
+                @NonNull String uid,
+                @NonNull String displayName,
+                @NonNull String email,
+                @NonNull String role,
+                boolean active,
+                @NonNull List<String> permissions,
+                int proxyCount,
+                long lastActiveMs) {
+            this.uid = uid;
+            this.displayName = displayName;
+            this.email = email;
+            this.role = role;
+            this.active = active;
+            this.permissions = Collections.unmodifiableList(new ArrayList<>(permissions));
+            this.proxyCount = Math.max(0, proxyCount);
+            this.lastActiveMs = lastActiveMs;
+        }
+
+        @NonNull public String getUid() { return uid; }
+        @NonNull public String getDisplayName() { return displayName; }
+        @NonNull public String getEmail() { return email; }
+        @NonNull public String getRole() { return role; }
+        public boolean isActive() { return active; }
+        @NonNull public List<String> getPermissions() { return permissions; }
+        public int getProxyCount() { return proxyCount; }
+        public long getLastActiveMs() { return lastActiveMs; }
     }
 
     public static final class AdminDashboardData {
@@ -83,6 +126,7 @@ public final class AdminStatsRepository {
         private final int totalSyncedProxies;
         private final long fetchedAtMs;
         private final List<UserStatsItem> users;
+        private final List<AdminRoleItem> adminRoles;
         private final boolean adsEnabled;
 
         public AdminDashboardData(
@@ -91,7 +135,7 @@ public final class AdminStatsRepository {
                 int totalSyncedProxies,
                 long fetchedAtMs,
                 List<UserStatsItem> users) {
-            this(totalUsers, activeUsers24h, totalSyncedProxies, fetchedAtMs, users, true);
+            this(totalUsers, activeUsers24h, totalSyncedProxies, fetchedAtMs, users, Collections.emptyList(), true);
         }
 
         public AdminDashboardData(
@@ -101,20 +145,44 @@ public final class AdminStatsRepository {
                 long fetchedAtMs,
                 List<UserStatsItem> users,
                 boolean adsEnabled) {
+            this(totalUsers, activeUsers24h, totalSyncedProxies, fetchedAtMs, users, Collections.emptyList(), adsEnabled);
+        }
+
+        public AdminDashboardData(
+                int totalUsers,
+                int activeUsers24h,
+                int totalSyncedProxies,
+                long fetchedAtMs,
+                @NonNull List<UserStatsItem> users,
+                @NonNull List<AdminRoleItem> adminRoles,
+                boolean adsEnabled) {
             this.totalUsers = totalUsers;
             this.activeUsers24h = activeUsers24h;
             this.totalSyncedProxies = totalSyncedProxies;
             this.fetchedAtMs = fetchedAtMs;
             this.users = users;
+            this.adminRoles = adminRoles;
             this.adsEnabled = adsEnabled;
         }
 
         public int getTotalUsers() { return totalUsers; }
         public int getActiveUsers24h() { return activeUsers24h; }
+        public int getOfflineUsersCount() { return Math.max(0, totalUsers - activeUsers24h); }
         public int getTotalSyncedProxies() { return totalSyncedProxies; }
         public long getFetchedAtMs() { return fetchedAtMs; }
-        public List<UserStatsItem> getUsers() { return users; }
+        @NonNull public List<UserStatsItem> getUsers() { return users; }
+        @NonNull public List<AdminRoleItem> getAdminRoles() { return adminRoles; }
         public boolean isAdsEnabled() { return adsEnabled; }
+
+        public int getActiveAdminCount() {
+            int count = 0;
+            for (AdminRoleItem item : adminRoles) {
+                if (item.isActive()) {
+                    count++;
+                }
+            }
+            return count;
+        }
     }
 
     public interface StatsCallback {
@@ -223,8 +291,10 @@ public final class AdminStatsRepository {
                         );
                     }
 
+                    List<AdminRoleItem> adminRoleItems = buildAdminRoleItems(rolesByUid, userItems);
                     AdminDashboardData dashboardData = aggregateStats(
                             userItems,
+                            adminRoleItems,
                             System.currentTimeMillis(),
                             adsEnabled
                     );
@@ -323,8 +393,10 @@ public final class AdminStatsRepository {
                 );
             }
 
+            List<AdminRoleItem> adminRoleItems = buildAdminRoleItems(rolesByUid, userItems);
             AdminDashboardData dashboardData = aggregateStats(
                     userItems,
+                    adminRoleItems,
                     System.currentTimeMillis(),
                     adsEnabled
             );
@@ -352,7 +424,7 @@ public final class AdminStatsRepository {
     public static AdminDashboardData aggregateStats(
             @NonNull List<UserStatsItem> users,
             long nowMs) {
-        return aggregateStats(users, nowMs, true);
+        return aggregateStats(users, Collections.emptyList(), nowMs, true);
     }
 
     @VisibleForTesting
@@ -361,20 +433,45 @@ public final class AdminStatsRepository {
             @NonNull List<UserStatsItem> users,
             long nowMs,
             boolean adsEnabled) {
-        long cutoff24h = nowMs - DAY_MS;
+        return aggregateStats(users, Collections.emptyList(), nowMs, adsEnabled);
+    }
 
+    @VisibleForTesting
+    @NonNull
+    public static AdminDashboardData aggregateStats(
+            @NonNull List<UserStatsItem> users,
+            @NonNull List<AdminRoleItem> adminRoles,
+            long nowMs,
+            boolean adsEnabled) {
         int active24h = 0;
         int totalProxies = 0;
 
         for (UserStatsItem u : users) {
-            if (u.getLastActiveMs() >= cutoff24h) {
+            if (u.isActiveWithin24h(nowMs)) {
                 active24h++;
             }
             totalProxies += Math.max(0, u.getProxyCount());
         }
 
         List<UserStatsItem> sortedUsers = new ArrayList<>(users);
-        Collections.sort(sortedUsers, (a, b) -> Long.compare(b.getLastActiveMs(), a.getLastActiveMs()));
+        Collections.sort(sortedUsers, (a, b) -> {
+            int timeCmp = Long.compare(b.getLastActiveMs(), a.getLastActiveMs());
+            return timeCmp != 0 ? timeCmp : a.getUid().compareTo(b.getUid());
+        });
+
+        List<AdminRoleItem> sortedRoles = new ArrayList<>(adminRoles);
+        Collections.sort(sortedRoles, (a, b) -> {
+            int activeCmp = Boolean.compare(b.isActive(), a.isActive());
+            if (activeCmp != 0) {
+                return activeCmp;
+            }
+            int roleCmp = Integer.compare(rolePriority(a.getRole()), rolePriority(b.getRole()));
+            if (roleCmp != 0) {
+                return roleCmp;
+            }
+            int timeCmp = Long.compare(b.getLastActiveMs(), a.getLastActiveMs());
+            return timeCmp != 0 ? timeCmp : a.getUid().compareTo(b.getUid());
+        });
 
         return new AdminDashboardData(
                 sortedUsers.size(),
@@ -382,8 +479,123 @@ public final class AdminStatsRepository {
                 totalProxies,
                 nowMs,
                 Collections.unmodifiableList(sortedUsers),
+                Collections.unmodifiableList(sortedRoles),
                 adsEnabled
         );
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public static List<AdminRoleItem> buildAdminRoleItems(
+            @NonNull Map<String, AdminConfig.RbacAccess> rolesByUid,
+            @NonNull List<UserStatsItem> userItems) {
+        Map<String, UserStatsItem> usersByUid = new HashMap<>();
+        for (UserStatsItem u : userItems) {
+            if (u.getUid() != null && !u.getUid().isEmpty()) {
+                usersByUid.put(u.getUid(), u);
+            }
+        }
+        List<AdminRoleItem> result = new ArrayList<>();
+        for (Map.Entry<String, AdminConfig.RbacAccess> entry : rolesByUid.entrySet()) {
+            String uid = entry.getKey();
+            AdminConfig.RbacAccess access = entry.getValue();
+            if (uid == null || uid.isEmpty() || access == null) {
+                continue;
+            }
+            UserStatsItem matchedUser = usersByUid.get(uid);
+            String displayName = matchedUser != null ? matchedUser.getDisplayName() : "";
+            String email = matchedUser != null ? matchedUser.getEmail() : "";
+            int proxyCount = matchedUser != null ? matchedUser.getProxyCount() : 0;
+            long lastActiveMs = matchedUser != null ? matchedUser.getLastActiveMs() : 0L;
+
+            List<String> perms = new ArrayList<>(access.getPermissions());
+            Collections.sort(perms);
+
+            result.add(new AdminRoleItem(
+                    uid,
+                    displayName,
+                    email,
+                    access.getRole(),
+                    access.isActive(),
+                    perms,
+                    proxyCount,
+                    lastActiveMs
+            ));
+        }
+        return result;
+    }
+
+    public static final int USER_FILTER_ALL = 0;
+    public static final int USER_FILTER_USING = 1;
+    public static final int USER_FILTER_OFFLINE = 2;
+
+    public static final int ROLE_FILTER_ALL = 0;
+    public static final int ROLE_FILTER_ACTIVE = 1;
+    public static final int ROLE_FILTER_DISABLED = 2;
+
+    @NonNull
+    public static List<UserStatsItem> filterUsers(
+            @NonNull List<UserStatsItem> users,
+            int filterMode,
+            @Nullable String rawQuery,
+            long nowMs) {
+        String query = rawQuery != null ? rawQuery.trim().toLowerCase(java.util.Locale.ROOT) : "";
+        List<UserStatsItem> filtered = new ArrayList<>();
+        for (UserStatsItem item : users) {
+            boolean active = item.isActiveWithin24h(nowMs);
+            if (filterMode == USER_FILTER_USING && !active) {
+                continue;
+            }
+            if (filterMode == USER_FILTER_OFFLINE && active) {
+                continue;
+            }
+            if (!query.isEmpty()) {
+                String hay = (safeLower(item.getDisplayName()) + " "
+                        + safeLower(item.getEmail()) + " "
+                        + safeLower(item.getUid()));
+                if (!hay.contains(query)) {
+                    continue;
+                }
+            }
+            filtered.add(item);
+        }
+        return filtered;
+    }
+
+    @NonNull
+    public static List<AdminRoleItem> filterAdminRoles(
+            @NonNull List<AdminRoleItem> roles,
+            int filterMode) {
+        if (filterMode == ROLE_FILTER_ALL) {
+            return new ArrayList<>(roles);
+        }
+        List<AdminRoleItem> filtered = new ArrayList<>();
+        for (AdminRoleItem item : roles) {
+            if (filterMode == ROLE_FILTER_ACTIVE && item.isActive()) {
+                filtered.add(item);
+            } else if (filterMode == ROLE_FILTER_DISABLED && !item.isActive()) {
+                filtered.add(item);
+            }
+        }
+        return filtered;
+    }
+
+    @NonNull
+    private static String safeLower(@Nullable String value) {
+        return value != null ? value.trim().toLowerCase(java.util.Locale.ROOT) : "";
+    }
+
+    private static int rolePriority(@Nullable String role) {
+        if (AdminConfig.ROLE_ADMIN.equalsIgnoreCase(role)) {
+            return 0;
+        }
+        if (AdminConfig.ROLE_MODERATOR.equalsIgnoreCase(role)) {
+            return 1;
+        }
+        if (AdminConfig.ROLE_VIEWER.equalsIgnoreCase(role)) {
+            return 2;
+        }
+        return 3;
     }
 
     private static UserStatsItem parseUserDoc(@NonNull DocumentSnapshot doc, boolean isDashboardAdmin) {

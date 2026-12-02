@@ -647,4 +647,59 @@
     <string name="msg_cloud_imported_count">Đã lưu %1$d proxy từ Cloud về máy</string>
     <string name="msg_cloud_all_already_local">Tất cả proxy từ Cloud đã có trong danh sách</string>
     <string name="msg_cloud_proxy_deleted">Đã xóa proxy khỏi danh sách Cloud</string>
+
+    <!-- Admin Multi-Page & Tabs -->
+    <string name="admin_nav_overview">Tổng quan</string>
+    <string name="admin_nav_users">Người dùng</string>
+    <string name="admin_nav_roles">Quản trị</string>
+    <string name="admin_kpi_offline_users">Đã off</string>
+    <string name="admin_kpi_admin_accounts">Quản trị viên</string>
+    <string name="admin_quick_actions_title">Điều hướng nhanh trang quản trị</string>
+    <string name="admin_quick_users_btn">Danh sách User (%1$d)</string>
+    <string name="admin_quick_roles_btn">Tài khoản quản trị (%1$d)</string>
+    <string name="admin_hint_search_users">Tìm theo tên, email hoặc UID…</string>
+    <string name="admin_tab_all">Tất cả (%1$d)</string>
+    <string name="admin_tab_using">Đang sử dụng (%1$d)</string>
+    <string name="admin_tab_offline">Đã off (%1$d)</string>
+    <string name="admin_tab_role_active">Đang bật (%1$d)</string>
+    <string name="admin_tab_role_disabled">Đã tắt (%1$d)</string>
+    <string name="admin_status_using">Đang sử dụng</string>
+    <string name="admin_status_offline">Đã off</string>
+    <string name="admin_status_never_synced">Chưa có hoạt động gần đây</string>
+    <string name="admin_empty_users_using">Không có người dùng nào đang sử dụng trong 24h qua.</string>
+    <string name="admin_empty_users_offline">Không có người dùng nào ở trạng thái đã off.</string>
+    <string name="admin_roles_banner_title">Danh sách tài khoản quản trị (/roles)</string>
+    <string name="admin_roles_banner_desc">Quản lý phân quyền truy cập trang quản trị từ Firebase Console. Nhấn vào tài khoản để sao chép UID.</string>
+    <string name="admin_empty_roles">Chưa có tài khoản quản trị nào khớp bộ lọc.</string>
+    <string name="admin_role_status_active">Đang bật</string>
+    <string name="admin_role_status_disabled">Đã tắt</string>
+    <string name="admin_role_permissions_label">Quyền: %1$s</string>
+    <string name="admin_role_permissions_full">Toàn quyền quản trị (*)</string>
+
+    <!-- Buy Proxy Screen -->
+    <string name="title_buy_proxy">Mua Proxy</string>
+    <string name="buy_proxy_hero_badge">NGUỒN PROXY CHẤT LƯỢNG CAO</string>
+    <string name="buy_proxy_hero_title">Chọn nhà cung cấp Proxy</string>
+    <string name="buy_proxy_hero_subtitle">Kết nối ổn định, băng thông cao và hỗ trợ IPv4/IPv6 HTTP &amp; SOCKS5 tương thích hoàn toàn với TopProxy.</string>
+    <string name="buy_provider_1_badge">Trang hiện tại • Khuyên dùng</string>
+    <string name="buy_provider_1_title">TopProxy.vn</string>
+    <string name="buy_provider_1_url">https://topproxy.vn/</string>
+    <string name="buy_provider_1_desc">Trang Proxy mạnh mẽ hàng đầu với 3 nhà mạng lớn Việt Nam (Viettel, VNPT, Vinaphone), cùng các cụm Proxy lớn tốc độ cao tại Mỹ, Anh và nhiều quốc gia khác.</string>
+    <string name="buy_provider_1_tag_viettel">Viettel</string>
+    <string name="buy_provider_1_tag_vnpt">VNPT</string>
+    <string name="buy_provider_1_tag_vina">Vinaphone</string>
+    <string name="buy_provider_1_tag_us">Mỹ (US)</string>
+    <string name="buy_provider_1_tag_uk">Anh (UK)</string>
+    <string name="buy_provider_1_tag_global">Quốc tế</string>
+    <string name="buy_provider_1_cta">Truy cập TopProxy.vn</string>
+    <string name="buy_provider_2_badge">Đối tác quốc tế</string>
+    <string name="buy_provider_2_title">ProxyScrape</string>
+    <string name="buy_provider_2_url">https://vi.proxyscrape.com/</string>
+    <string name="buy_provider_2_desc">Nền tảng Proxy quốc tế với kho Datacenter, Residential và ISP đa dạng giao thức HTTP / SOCKS5 tại nhiều khu vực trên toàn thế giới.</string>
+    <string name="buy_provider_2_tag_protocols">HTTP / SOCKS5</string>
+    <string name="buy_provider_2_tag_dc">Datacenter</string>
+    <string name="buy_provider_2_tag_res">Residential</string>
+    <string name="buy_provider_2_cta">Truy cập vi.proxyscrape.com</string>
+    <string name="buy_proxy_tip_title">Mẹo nhập nhanh sau khi mua</string>
+    <string name="buy_proxy_tip_desc">Sao chép chuỗi ip:port:user:pass từ trang web vừa mua, quay lại danh sách Proxy và nhấn Nhập DS hoặc Dán &amp; tự tách để kết nối ngay.</string>
 </resources>

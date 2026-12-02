@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_admin_overview"
+        android:icon="@drawable/ic_admin_panel"
+        android:title="@string/admin_nav_overview" />
+    <item
+        android:id="@+id/nav_admin_users"
+        android:icon="@drawable/ic_people"
+        android:title="@string/admin_nav_users" />
+    <item
+        android:id="@+id/nav_admin_roles"
+        android:icon="@drawable/ic_shield"
+        android:title="@string/admin_nav_roles" />
+</menu>

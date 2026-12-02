@@ -647,4 +647,59 @@
     <string name="msg_cloud_imported_count">Saved %1$d Cloud proxies locally</string>
     <string name="msg_cloud_all_already_local">All Cloud proxies are already in your local list</string>
     <string name="msg_cloud_proxy_deleted">Removed proxy from Cloud list</string>
+
+    <!-- Admin Multi-Page & Tabs -->
+    <string name="admin_nav_overview">Overview</string>
+    <string name="admin_nav_users">Users</string>
+    <string name="admin_nav_roles">Admins</string>
+    <string name="admin_kpi_offline_users">Offline</string>
+    <string name="admin_kpi_admin_accounts">Admin Accounts</string>
+    <string name="admin_quick_actions_title">Quick Admin Navigation</string>
+    <string name="admin_quick_users_btn">User List (%1$d)</string>
+    <string name="admin_quick_roles_btn">Admin Accounts (%1$d)</string>
+    <string name="admin_hint_search_users">Search by name, email, or UID…</string>
+    <string name="admin_tab_all">All (%1$d)</string>
+    <string name="admin_tab_using">Active (%1$d)</string>
+    <string name="admin_tab_offline">Offline (%1$d)</string>
+    <string name="admin_tab_role_active">Active (%1$d)</string>
+    <string name="admin_tab_role_disabled">Disabled (%1$d)</string>
+    <string name="admin_status_using">Active</string>
+    <string name="admin_status_offline">Offline</string>
+    <string name="admin_status_never_synced">No recent activity</string>
+    <string name="admin_empty_users_using">No active users found in the last 24 hours.</string>
+    <string name="admin_empty_users_offline">No offline users found.</string>
+    <string name="admin_roles_banner_title">Admin Role Accounts (/roles)</string>
+    <string name="admin_roles_banner_desc">Dashboard role permissions are managed in Firebase Console. Tap an entry to copy its UID.</string>
+    <string name="admin_empty_roles">No admin accounts match the selected filter.</string>
+    <string name="admin_role_status_active">Enabled</string>
+    <string name="admin_role_status_disabled">Disabled</string>
+    <string name="admin_role_permissions_label">Permissions: %1$s</string>
+    <string name="admin_role_permissions_full">Full Admin Access (*)</string>
+
+    <!-- Buy Proxy Screen -->
+    <string name="title_buy_proxy">Buy Proxy</string>
+    <string name="buy_proxy_hero_badge">TRUSTED PROXY SOURCES</string>
+    <string name="buy_proxy_hero_title">Choose a Proxy Provider</string>
+    <string name="buy_proxy_hero_subtitle">Reliable uptime, high bandwidth, and full HTTP &amp; SOCKS5 support ready for TopProxy.</string>
+    <string name="buy_provider_1_badge">Current Site • Recommended</string>
+    <string name="buy_provider_1_title">TopProxy.vn</string>
+    <string name="buy_provider_1_url">https://topproxy.vn/</string>
+    <string name="buy_provider_1_desc">Powerful proxy platform featuring Vietnam’s 3 major carriers (Viettel, VNPT, Vinaphone) alongside high-speed US, UK, and global proxy pools.</string>
+    <string name="buy_provider_1_tag_viettel">Viettel</string>
+    <string name="buy_provider_1_tag_vnpt">VNPT</string>
+    <string name="buy_provider_1_tag_vina">Vinaphone</string>
+    <string name="buy_provider_1_tag_us">US</string>
+    <string name="buy_provider_1_tag_uk">UK</string>
+    <string name="buy_provider_1_tag_global">Global</string>
+    <string name="buy_provider_1_cta">Open TopProxy.vn</string>
+    <string name="buy_provider_2_badge">Global Partner</string>
+    <string name="buy_provider_2_title">ProxyScrape</string>
+    <string name="buy_provider_2_url">https://vi.proxyscrape.com/</string>
+    <string name="buy_provider_2_desc">Global proxy marketplace offering Datacenter, Residential, and ISP proxies across HTTP &amp; SOCKS5 protocols worldwide.</string>
+    <string name="buy_provider_2_tag_protocols">HTTP / SOCKS5</string>
+    <string name="buy_provider_2_tag_dc">Datacenter</string>
+    <string name="buy_provider_2_tag_res">Residential</string>
+    <string name="buy_provider_2_cta">Open vi.proxyscrape.com</string>
+    <string name="buy_proxy_tip_title">Quick Import Tip</string>
+    <string name="buy_proxy_tip_desc">Copy your ip:port:user:pass after checkout, return to the Proxy list, and tap Import or Paste &amp; Auto-Parse to connect right away.</string>
 </resources>
