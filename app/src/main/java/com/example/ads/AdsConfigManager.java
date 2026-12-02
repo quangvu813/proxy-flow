@@ -27,7 +27,6 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
-import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.SetOptions;
 
 import java.util.Collections;
@@ -82,13 +81,13 @@ public final class AdsConfigManager {
     private volatile boolean adsEnabled;
     private volatile boolean testOverrideActive = false;
     private boolean listeningStarted = false;
+    @Nullable
+    private String lastFetchedUid;
 
     @Nullable
     private FirebaseAuth firebaseAuth;
     @Nullable
     private FirebaseAuth.AuthStateListener authStateListener;
-    @Nullable
-    private ListenerRegistration adsDocListener;
 
     private AdsConfigManager(@NonNull Context appContext) {
         this.appContext = appContext;
@@ -105,7 +104,7 @@ public final class AdsConfigManager {
                 current = instance;
                 if (current == null || current.appContext != appCtx) {
                     if (current != null) {
-                        current.detachFirestoreListener();
+                        current.detachAuthListener();
                     }
                     instance = new AdsConfigManager(appCtx);
                 }
@@ -159,8 +158,31 @@ public final class AdsConfigManager {
         listeners.remove(listener);
     }
 
+    /**
+     * Triggers a single one-shot refresh of /app_config/ads when the user opens the app,
+     * even if the Android process was kept cached in memory between launches.
+     */
+    public synchronized void refreshOnAppOpen() {
+        if (testOverrideActive) {
+            return;
+        }
+        if (!listeningStarted) {
+            startListening();
+            return;
+        }
+        lastFetchedUid = null;
+        if (firebaseAuth != null) {
+            onAuthChanged(firebaseAuth.getCurrentUser());
+        }
+    }
+
+    /**
+     * Triggers a single one-shot refresh of /app_config/ads per app session/sign-in without
+     * keeping a continuous Firestore snapshot listener open. Any remote update takes effect
+     * when fetched on launch or on the user's next app open.
+     */
     public synchronized void startListening() {
-        if (listeningStarted) {
+        if (testOverrideActive || listeningStarted) {
             return;
         }
         listeningStarted = true;
@@ -178,48 +200,19 @@ public final class AdsConfigManager {
             return;
         }
         if (user == null || user.getUid().trim().isEmpty()) {
-            detachFirestoreListener();
+            lastFetchedUid = null;
             return;
         }
-        attachFirestoreListener();
+        String uid = user.getUid().trim();
+        if (uid.equals(lastFetchedUid)) {
+            return;
+        }
+        lastFetchedUid = uid;
+        refreshViaRestQuietly(user);
     }
 
-    private synchronized void attachFirestoreListener() {
-        if (adsDocListener != null) {
-            return;
-        }
-        FirebaseFirestore db = CloudSyncManager.getFirestore(appContext);
-        if (db == null) {
-            refreshViaRestQuietly();
-            return;
-        }
-        adsDocListener = db.collection(COLLECTION_APP_CONFIG)
-                .document(DOC_ADS)
-                .addSnapshotListener((snapshot, error) -> {
-                    if (testOverrideActive) {
-                        return;
-                    }
-                    if (error != null) {
-                        if (error.getCode() != FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                            Log.w(TAG, "app_config/ads listener error: " + error.getMessage());
-                        }
-                        if (FirestoreErrorHelper.isTransientRetryable(error)) {
-                            refreshViaRestQuietly();
-                        }
-                        return;
-                    }
-                    if (snapshot != null && snapshot.exists()) {
-                        Boolean raw = snapshot.getBoolean(FIELD_ADS_ENABLED);
-                        if (raw != null) {
-                            applyAdsEnabledState(raw);
-                        }
-                    }
-                });
-    }
-
-    private void refreshViaRestQuietly() {
-        FirebaseUser currentUser = GoogleAuthManager.getCurrentUser(appContext);
-        if (currentUser == null || currentUser.getUid().trim().isEmpty()) {
+    private void refreshViaRestQuietly(@NonNull FirebaseUser currentUser) {
+        if (testOverrideActive) {
             return;
         }
         executor.execute(() -> {
@@ -243,11 +236,13 @@ public final class AdsConfigManager {
         });
     }
 
-    private synchronized void detachFirestoreListener() {
-        if (adsDocListener != null) {
-            adsDocListener.remove();
-            adsDocListener = null;
+    private synchronized void detachAuthListener() {
+        if (firebaseAuth != null && authStateListener != null) {
+            firebaseAuth.removeAuthStateListener(authStateListener);
         }
+        authStateListener = null;
+        listeningStarted = false;
+        lastFetchedUid = null;
     }
 
     public void updateFromRemoteSnapshot(boolean enabled) {
@@ -461,6 +456,6 @@ public final class AdsConfigManager {
         adsEnabled = true;
         prefs.edit().clear().commit();
         listeners.clear();
-        detachFirestoreListener();
+        detachAuthListener();
     }
 }

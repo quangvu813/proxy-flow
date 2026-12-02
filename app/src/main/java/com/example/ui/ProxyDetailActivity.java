@@ -27,6 +27,7 @@ import com.example.data.ProxyRepository;
 import com.example.model.IpDetails;
 import com.example.model.ProxyConfig;
 import com.example.model.ProxyLogEntry;
+import com.example.network.CountryCoordinates;
 import com.example.network.IpLookupService;
 import com.example.network.ProxyFailureFormatter;
 import com.example.network.ProxySpeedTester;
@@ -89,6 +90,7 @@ public class ProxyDetailActivity extends AppCompatActivity {
     private TextView tvDetailCity;
     private TextView tvDetailCountry;
     private TextView tvDetailIsp;
+    private View rowDetailIsp;
     private MapView mapView;
 
     @Override
@@ -137,6 +139,7 @@ public class ProxyDetailActivity extends AppCompatActivity {
         tvDetailCity = findViewById(R.id.tv_detail_city);
         tvDetailCountry = findViewById(R.id.tv_detail_country);
         tvDetailIsp = findViewById(R.id.tv_detail_isp);
+        rowDetailIsp = findViewById(R.id.row_detail_isp);
         ImageButton btnCopyIpv4 = findViewById(R.id.btn_copy_detail_ipv4);
         ImageButton btnCopyIpv6 = findViewById(R.id.btn_copy_detail_ipv6);
         mapView = findViewById(R.id.map_detail_proxy);
@@ -433,12 +436,17 @@ public class ProxyDetailActivity extends AppCompatActivity {
         tvDetailIpv4.setText(ip.getIpv4().isEmpty() ? getString(R.string.ip_not_available) : ip.getIpv4());
         tvDetailIpv6.setText(ip.getIpv6().isEmpty() ? getString(R.string.ip_not_available) : ip.getIpv6());
         tvDetailRegion.setText(ip.getRegion().isEmpty() ? "—" : ip.getRegion());
+        ((View) tvDetailRegion.getParent()).setVisibility(ip.getRegion().isEmpty() ? View.GONE : View.VISIBLE);
         tvDetailCity.setText(ip.getCity().isEmpty() ? "—" : ip.getCity());
+        ((View) tvDetailCity.getParent()).setVisibility(ip.getCity().isEmpty() ? View.GONE : View.VISIBLE);
         String countryText = ip.getCountry().isEmpty()
                 ? "—"
                 : (ip.getCountryCode().isEmpty() ? ip.getCountry() : ip.getCountry() + " (" + ip.getCountryCode() + ")");
         tvDetailCountry.setText(countryText);
         tvDetailIsp.setText(ip.getIsp().isEmpty() ? "—" : ip.getIsp());
+        if (rowDetailIsp != null) {
+            rowDetailIsp.setVisibility(ip.getIsp().isEmpty() ? View.GONE : View.VISIBLE);
+        }
 
         mapView.getOverlays().clear();
         MapHelper.addVietnamSovereigntyOverlay(this, mapView);
@@ -447,7 +455,7 @@ public class ProxyDetailActivity extends AppCompatActivity {
             MapHelper.addPrecisionHalo(
                     mapView,
                     pt,
-                    600.0,
+                    180_000.0,
                     Color.argb(40, 234, 67, 53),
                     Color.argb(165, 234, 67, 53)
             );
@@ -459,7 +467,9 @@ public class ProxyDetailActivity extends AppCompatActivity {
             marker.setSnippet(ip.getLocationSummary());
             mapView.getOverlays().add(marker);
             marker.showInfoWindow();
-            MapHelper.focusOnPoint(mapView, pt, MapHelper.IP_LOCATION_FOCUS_ZOOM);
+            double zoom = CountryCoordinates.getRecommendedZoom(
+                    ip.getCountryCode(), MapHelper.DEFAULT_OVERVIEW_ZOOM);
+            MapHelper.focusOnPoint(mapView, pt, zoom);
         } else {
             mapView.invalidate();
         }

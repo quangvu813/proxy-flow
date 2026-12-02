@@ -140,4 +140,22 @@ public class AdMobBannerIntegrationTest {
             assertEquals(0, container.getChildCount());
         }
     }
+
+    @Test
+    public void adsConfig_persistsUpdatedStateAcrossAppLaunchAndRtdbDisconnectIsSafe() {
+        Context context = ApplicationProvider.getApplicationContext();
+        AdsConfigManager adsConfigManager = AdsConfigManager.getInstance(context);
+        adsConfigManager.resetForTesting();
+
+        adsConfigManager.updateFromRemoteSnapshot(false);
+        assertFalse(adsConfigManager.isAdsEnabled());
+
+        adsConfigManager.startListening();
+        assertFalse(adsConfigManager.isAdsEnabled());
+
+        adsConfigManager.updateFromRemoteSnapshot(true);
+        assertTrue(adsConfigManager.isAdsEnabled());
+
+        com.example.data.CloudSyncManager.disconnectRealtimeDatabase(context);
+    }
 }

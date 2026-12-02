@@ -5,6 +5,7 @@ import android.app.Application;
 import com.example.ads.AdMobBannerHelper;
 import com.example.ads.AdsConfigManager;
 import com.example.ads.AppOpenAdManager;
+import com.example.ads.ConnectInterstitialAdManager;
 import com.example.data.SettingsPreferences;
 import com.example.ui.MapHelper;
 
@@ -24,9 +25,11 @@ public class ProxyFlowApp extends Application {
         adsConfig.startListening();
         AppOpenAdManager appOpenAdManager = AppOpenAdManager.getInstance(this);
         appOpenAdManager.register(this);
+        ConnectInterstitialAdManager connectAdManager = ConnectInterstitialAdManager.getInstance(this);
         if (adsConfig.isAdsEnabled()) {
             AdMobBannerHelper.initializeAsync(this);
             appOpenAdManager.loadAdIfNeeded();
+            connectAdManager.loadAdIfNeeded();
         }
     }
 }

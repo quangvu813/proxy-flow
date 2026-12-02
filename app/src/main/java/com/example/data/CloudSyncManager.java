@@ -208,6 +208,34 @@ public final class CloudSyncManager {
         }
     }
 
+    public static void disconnectRealtimeDatabase(@Nullable FirebaseDatabase rtdb) {
+        if (rtdb == null) {
+            return;
+        }
+        try {
+            rtdb.goOffline();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void disconnectRealtimeDatabase(@NonNull Context context) {
+        try {
+            Context appCtx = context.getApplicationContext() != null
+                    ? context.getApplicationContext()
+                    : context;
+            FirebaseApp app = GoogleAuthManager.ensureFirebaseApp(appCtx);
+            if (app == null) {
+                return;
+            }
+            String databaseUrl = resolveRealtimeDatabaseUrl(appCtx, app);
+            if (TextUtils.isEmpty(databaseUrl)) {
+                return;
+            }
+            disconnectRealtimeDatabase(FirebaseDatabase.getInstance(app, databaseUrl));
+        } catch (Throwable ignored) {
+        }
+    }
+
     @NonNull
     public static String getLastRealtimeInitError() {
         return lastRealtimeInitError;
@@ -319,6 +347,8 @@ public final class CloudSyncManager {
                         return;
                     }
                     Log.w(TAG, "Realtime Database SDK write failed, trying HTTPS REST fallback", sdkError);
+                } finally {
+                    disconnectRealtimeDatabase(rtdb);
                 }
             } else {
                 Log.w(TAG, "Realtime Database SDK null (" + lastRealtimeInitError + "), using HTTPS REST fallback");
@@ -496,6 +526,8 @@ public final class CloudSyncManager {
                         return;
                     }
                     Log.w(TAG, "Realtime Database SDK read failed, trying HTTPS REST fallback", sdkError);
+                } finally {
+                    disconnectRealtimeDatabase(rtdb);
                 }
             }
 
@@ -584,6 +616,10 @@ public final class CloudSyncManager {
             FirebaseDatabase rtdb = getRealtimeDatabase(appCtx);
             if (rtdb != null) {
                 try {
+                    try {
+                        rtdb.goOnline();
+                    } catch (Throwable ignored) {
+                    }
                     Tasks.await(
                             rtdb.getReference("users").child(uid).child("proxies").child(proxyKey).removeValue(),
                             TASK_TIMEOUT_SECONDS,
@@ -597,6 +633,8 @@ public final class CloudSyncManager {
                         return;
                     }
                     Log.w(TAG, "Realtime Database delete failed, trying REST fallback", sdkError);
+                } finally {
+                    disconnectRealtimeDatabase(rtdb);
                 }
             }
 

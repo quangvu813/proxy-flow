@@ -31,7 +31,9 @@ import androidx.lifecycle.ViewModelProvider;
 import com.example.ads.AdMobBannerHelper;
 import com.example.ads.AdsConfigManager;
 import com.example.ads.AppOpenAdManager;
+import com.example.ads.ConnectInterstitialAdManager;
 import com.example.auth.GoogleAuthManager;
+import com.example.data.CloudSyncManager;
 import com.example.data.ProxyRepository;
 import com.example.data.SettingsPreferences;
 import com.example.model.ConnectionStatus;
@@ -169,7 +171,11 @@ public class MainActivity extends AppCompatActivity implements ConnectFragment.H
         });
 
         AdsConfigManager adsConfigManager = AdsConfigManager.getInstance(this);
-        adsConfigManager.startListening();
+        if (savedInstanceState == null) {
+            adsConfigManager.refreshOnAppOpen();
+        } else {
+            adsConfigManager.startListening();
+        }
         adsConfigManager.addListener(adsConfigListener);
         syncBannerWithAdsConfig(adsConfigManager.isAdsEnabled());
 
@@ -250,6 +256,7 @@ public class MainActivity extends AppCompatActivity implements ConnectFragment.H
         if (firebaseAuth != null) {
             firebaseAuth.removeAuthStateListener(authStateListener);
         }
+        CloudSyncManager.disconnectRealtimeDatabase(this);
         super.onStop();
     }
 
@@ -327,6 +334,7 @@ public class MainActivity extends AppCompatActivity implements ConnectFragment.H
         }
         if (adsEnabled) {
             bannerController.attachAndLoad(this, adBannerWrapper, adBannerContainer);
+            ConnectInterstitialAdManager.getInstance(this).loadAdIfNeeded();
         } else {
             bannerController.hideBanner(adBannerWrapper, adBannerContainer);
         }
@@ -335,6 +343,7 @@ public class MainActivity extends AppCompatActivity implements ConnectFragment.H
     @Override
     protected void onDestroy() {
         AdsConfigManager.getInstance(this).removeListener(adsConfigListener);
+        CloudSyncManager.disconnectRealtimeDatabase(this);
         bannerController.onDestroy();
         if (hideSplashRunnable != null) {
             splashHandler.removeCallbacks(hideSplashRunnable);
@@ -437,6 +446,7 @@ public class MainActivity extends AppCompatActivity implements ConnectFragment.H
             return;
         }
         connectCheckExecutor.execute(() -> {
+            boolean handedOffToMain = false;
             try {
                 ProxyConfig target = requestedProxyId > 0
                         ? repository.getProxyByIdSync(requestedProxyId)
@@ -459,28 +469,38 @@ public class MainActivity extends AppCompatActivity implements ConnectFragment.H
                 repository.markActiveProxySync(target.getId());
                 final long targetProxyId = target.getId();
                 final ProxyConfig chosenTarget = target;
+                handedOffToMain = true;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
+                        isConnectingProxy.set(false);
                         return;
                     }
-                    if (vpnAlreadyRunning && switchIfRunning) {
-                        ProxyVpnService.switchToProxy(this, targetProxyId);
-                        onNavigateToTab(R.id.nav_connect);
-                    } else {
-                        pendingVpnProxy = chosenTarget;
-                        ProxyRuntimeManager.getInstance().postStatus(new ConnectionStatus(
-                                ConnectionStatus.State.CONNECTING,
-                                chosenTarget,
-                                0, 0L, 0L, 0, "", 0L
-                        ));
-                        startVpnWithPermissions(targetProxyId);
-                        if (switchIfRunning) {
-                            onNavigateToTab(R.id.nav_connect);
+                    ConnectInterstitialAdManager.getInstance(this).maybeShowAdBeforeConnect(this, () -> {
+                        isConnectingProxy.set(false);
+                        if (isFinishing() || isDestroyed()) {
+                            return;
                         }
-                    }
+                        if (vpnAlreadyRunning && switchIfRunning) {
+                            ProxyVpnService.switchToProxy(this, targetProxyId);
+                            onNavigateToTab(R.id.nav_connect);
+                        } else {
+                            pendingVpnProxy = chosenTarget;
+                            ProxyRuntimeManager.getInstance().postStatus(new ConnectionStatus(
+                                    ConnectionStatus.State.CONNECTING,
+                                    chosenTarget,
+                                    0, 0L, 0L, 0, "", 0L
+                            ));
+                            startVpnWithPermissions(targetProxyId);
+                            if (switchIfRunning) {
+                                onNavigateToTab(R.id.nav_connect);
+                            }
+                        }
+                    });
                 });
             } finally {
-                isConnectingProxy.set(false);
+                if (!handedOffToMain) {
+                    isConnectingProxy.set(false);
+                }
             }
         });
     }

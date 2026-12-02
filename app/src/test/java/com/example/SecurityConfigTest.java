@@ -87,9 +87,12 @@ public class SecurityConfigTest {
     }
 
     @Test
-    public void ipInfoToken_placeholderIsNeverUsedAsLiveToken() {
-        String token = com.example.network.IpLookupService.getIpInfoToken();
-        assertFalse("YOUR_IPINFO_TOKEN".equals(token));
+    public void ipLookup_usesOnlyFreeHttpsCountryEndpoints() {
+        String trace = "ip=1.1.1.1\nloc=US\n";
+        com.example.model.IpDetails details =
+                com.example.network.IpLookupService.parseCloudflareTraceToDetails(trace, false);
+        assertEquals("1.1.1.1", details.getIpv4());
+        assertEquals("US", details.getCountryCode());
     }
 
     private static Set<String> readExcludeDomains(Context context, int xmlResId) throws Exception {

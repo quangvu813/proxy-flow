@@ -158,10 +158,15 @@ public class ProxyAuthenticationTest {
 
             ProxyTester.TestResult testResult = ProxyTester.testProxy(proxy, 3000);
             assertTrue(testResult.isSuccess());
-            String[] liteFields = ProxyTester.extractProbeFields(
-                    "{\"ip\":\"113.165.27.192\",\"country\":\"Vietnam\",\"country_code\":\"VN\",\"as_name\":\"VNPT Corp\"}");
-            assertEquals("113.165.27.192", liteFields[0]);
-            assertEquals("Vietnam", liteFields[1]);
+            String[] geoJsFields = ProxyTester.extractProbeFields(
+                    "{\"country\":\"VN\",\"country_3\":\"VNM\",\"ip\":\"113.165.27.192\",\"name\":\"Vietnam\"}");
+            assertEquals("113.165.27.192", geoJsFields[0]);
+            assertEquals("Vietnam", geoJsFields[1]);
+
+            String[] traceFields = ProxyTester.extractProbeFields(
+                    "fl=21f1\nh=1.1.1.1\nip=113.165.27.192\nloc=VN\ntls=TLSv1.3\n");
+            assertEquals("113.165.27.192", traceFields[0]);
+            assertFalse(traceFields[1].isEmpty());
 
             // 2. ProxySpeedTester validates HTTPS tunnel + VALID auth state
             ProxySpeedTester.DiagnosticResult diag = ProxySpeedTester.runDiagnostics(proxy);

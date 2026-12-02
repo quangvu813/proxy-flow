@@ -1,29 +1,23 @@
 package com.example.network;
 
-import com.example.BuildConfig;
 import com.example.model.IpDetails;
 import com.example.model.ProxyConfig;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.net.ssl.SSLSocket;
@@ -31,33 +25,22 @@ import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Pure Java network inspector resolving both:
- * 1) Direct/Original device IPv4, IPv6, and geolocation (bypassing VPN via app disallow list).
- * 2) Active Proxy exit IPv4, IPv6, and geolocation (tunneled through upstream proxy with Basic auth).
+ * 1) Direct/Original device IPv4, IPv6, and country (bypassing VPN via app disallow list).
+ * 2) Active Proxy exit IPv4, IPv6, and country (tunneled through upstream proxy with auth).
  *
- * Always resolves the exact IPv4 address FIRST, then queries geolocation explicitly for that IPv4
- * across HTTPS-only providers (api.ipinfo.io/lite, ipinfo.io, ipwho.is, and ipapi.co fallback) so
- * dual-stack IPv6 carrier PoPs never skew the reported country, region, or city.
+ * Uses strictly free, keyless, unlimited HTTPS endpoints:
+ * - Cloudflare Trace (https://1.1.1.1/cdn-cgi/trace, https://cloudflare.com/cdn-cgi/trace)
+ * - GeoJS Country API (https://get.geojs.io/v1/ip/country/{ip}.json)
+ * - ipify / icanhazip / AWS checkip for IP-only fallbacks
  */
 public final class IpLookupService {
 
     private static final int TIMEOUT_MS = 7500;
     private static final int IP_ONLY_TIMEOUT_MS = 5000;
-    private static final String PLACEHOLDER_IPINFO_TOKEN = "YOUR_IPINFO_TOKEN";
     private static final Pattern IPV4_PATTERN = Pattern.compile(
             "^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
-    private static final Pattern AS_PREFIX_PATTERN = Pattern.compile("^AS\\d+\\s+", Pattern.CASE_INSENSITIVE);
 
     private IpLookupService() {}
-
-    public static String getIpInfoToken() {
-        String token = BuildConfig.IPINFO_TOKEN;
-        if (token == null) return "";
-        String trimmed = token.trim();
-        if (trimmed.isEmpty() || PLACEHOLDER_IPINFO_TOKEN.equals(trimmed)) {
-            return "";
-        }
-        return trimmed;
-    }
 
     public static IpDetails.IpComparisonResult inspectBoth(ProxyConfig activeProxyIfVpnRunning) {
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -81,26 +64,24 @@ public final class IpLookupService {
     public static IpDetails lookupDirectOriginIp() {
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
-            // Step 1: Resolve exact IPv4 and IPv6 first
-            Future<String> v4Future = pool.submit(IpLookupService::fetchDirectIpv4WithFallback);
+            // Step 1: Resolve exact IPv4 (and Cloudflare trace country when available) + IPv6
+            Future<Ipv4TraceResult> v4Future = pool.submit(IpLookupService::fetchDirectIpv4WithFallback);
             Future<String> v6Future = pool.submit(() -> fetchDirectIpText("https://api6.ipify.org?format=json"));
 
-            String ipv4 = safeString(v4Future);
+            Ipv4TraceResult v4Trace = safeTraceResult(v4Future);
+            String ipv4 = v4Trace.ipv4;
             String ipv6 = safeString(v6Future);
 
-            // Step 2: Query geolocation explicitly for the resolved IPv4 (or IPv6 if v4 unavailable)
+            // Step 2: Query country explicitly for the resolved IPv4 (or IPv6 if v4 unavailable)
             String geoTargetIp = !ipv4.isEmpty() ? ipv4 : ipv6;
-            GeoInfo geo = queryDirectGeoConsensus(pool, geoTargetIp);
+            GeoInfo geo = queryDirectCountry(pool, geoTargetIp, v4Trace.traceGeo);
 
             if (ipv4.isEmpty() && isValidIpv4(geo.queryIp)) {
                 ipv4 = geo.queryIp;
             }
 
             String err = (ipv4.isEmpty() && ipv6.isEmpty()) ? "Không có kết nối mạng trực tiếp" : "";
-            return new IpDetails(
-                    ipv4, ipv6, geo.region, geo.city, geo.country, geo.countryCode, geo.isp,
-                    geo.lat, geo.lon, geo.hasCoords, false, err
-            );
+            return buildCountryIpDetails(ipv4, ipv6, geo, false, err);
         } finally {
             pool.shutdownNow();
         }
@@ -122,98 +103,102 @@ public final class IpLookupService {
         final ProxyConfig targetProxy = proxy;
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
-            // Step 1: Resolve exit IPv4 and IPv6 through the proxy first
-            Future<String> v4Future = pool.submit(() -> fetchProxyIpv4WithFallback(targetProxy));
+            // Step 1: Resolve exit IPv4 (and Cloudflare trace country when available) + IPv6 through proxy
+            Future<Ipv4TraceResult> v4Future = pool.submit(() -> fetchProxyIpv4WithFallback(targetProxy));
             Future<String> v6Future = pool.submit(() -> fetchProxyHttpsIp(targetProxy, "api6.ipify.org", "/?format=json", IP_ONLY_TIMEOUT_MS));
 
-            String ipv4 = safeString(v4Future);
+            Ipv4TraceResult v4Trace = safeTraceResult(v4Future);
+            String ipv4 = v4Trace.ipv4;
             String ipv6 = safeString(v6Future);
 
-            // Step 2: Query geolocation explicitly for the resolved exit IPv4 (or IPv6 / auto)
+            // Step 2: Query country explicitly for the resolved exit IPv4 (or IPv6 / auto)
             String geoTargetIp = !ipv4.isEmpty() ? ipv4 : ipv6;
-            GeoInfo geo = queryProxyGeoConsensus(pool, targetProxy, geoTargetIp);
+            GeoInfo geo = queryProxyCountry(pool, targetProxy, geoTargetIp, v4Trace.traceGeo);
 
             if (ipv4.isEmpty() && isValidIpv4(geo.queryIp)) {
                 ipv4 = geo.queryIp;
             }
 
             String err = (ipv4.isEmpty() && !geo.hasGeo) ? "Proxy không phản hồi hoặc lỗi xác thực" : "";
-            return new IpDetails(
-                    ipv4, ipv6, geo.region, geo.city, geo.country, geo.countryCode, geo.isp,
-                    geo.lat, geo.lon, geo.hasCoords, true, err
-            );
+            return buildCountryIpDetails(ipv4, ipv6, geo, true, err);
         } finally {
             pool.shutdownNow();
         }
     }
 
-    private static GeoInfo queryDirectGeoConsensus(ExecutorService pool, String targetIp) {
-        String ipSuffix = (targetIp != null) ? targetIp.trim() : "";
-        Future<GeoInfo> liteFuture = pool.submit(() -> fetchDirectIpInfoLite(ipSuffix));
-        Future<GeoInfo> ipInfoFuture = pool.submit(() -> fetchDirectIpInfo(ipSuffix));
-        Future<GeoInfo> ipWhoFuture = pool.submit(() -> fetchDirectIpWhoIs(ipSuffix));
+    private static GeoInfo queryDirectCountry(ExecutorService pool, String targetIp, GeoInfo initialTrace) {
+        String ipSuffix = targetIp != null ? targetIp.trim() : "";
+        GeoInfo usableTrace = isGeoMatchingTarget(initialTrace, ipSuffix) ? initialTrace : new GeoInfo();
 
-        GeoInfo lite = safeGeo(liteFuture);
-        GeoInfo primary = safeGeo(ipInfoFuture);
-        GeoInfo secondary = safeGeo(ipWhoFuture);
+        Future<GeoInfo> geoJsFuture = pool.submit(() -> fetchDirectGeoJsCountry(ipSuffix));
+        Future<GeoInfo> cfBackupFuture = !usableTrace.hasGeo
+                ? pool.submit(() -> fetchDirectCloudflareTrace("https://cloudflare.com/cdn-cgi/trace"))
+                : null;
 
-        GeoInfo merged = mergeGeoInfo(lite, mergeGeoInfo(primary, secondary));
-        if (!merged.hasCompleteGeo()) {
-            GeoInfo fallback = fetchDirectIpApiCo(ipSuffix);
-            merged = mergeGeoInfo(merged, fallback);
+        GeoInfo geoJs = safeGeo(geoJsFuture);
+        GeoInfo cfBackup = cfBackupFuture != null ? safeGeo(cfBackupFuture) : new GeoInfo();
+        GeoInfo cfMatched = isGeoMatchingTarget(cfBackup, ipSuffix) ? cfBackup : new GeoInfo();
+
+        return mergeGeoInfo(geoJs, mergeGeoInfo(usableTrace, cfMatched));
+    }
+
+    private static GeoInfo queryProxyCountry(ExecutorService pool, ProxyConfig proxy,
+                                             String targetIp, GeoInfo initialTrace) {
+        String ipSuffix = targetIp != null ? targetIp.trim() : "";
+        GeoInfo usableTrace = isGeoMatchingTarget(initialTrace, ipSuffix) ? initialTrace : new GeoInfo();
+
+        Future<GeoInfo> geoJsFuture = pool.submit(() -> fetchProxyGeoJsCountry(proxy, ipSuffix));
+        Future<GeoInfo> cfBackupFuture = !usableTrace.hasGeo
+                ? pool.submit(() -> fetchProxyCloudflareTrace(proxy, "cloudflare.com"))
+                : null;
+
+        GeoInfo geoJs = safeGeo(geoJsFuture);
+        GeoInfo cfBackup = cfBackupFuture != null ? safeGeo(cfBackupFuture) : new GeoInfo();
+        GeoInfo cfMatched = isGeoMatchingTarget(cfBackup, ipSuffix) ? cfBackup : new GeoInfo();
+
+        return mergeGeoInfo(geoJs, mergeGeoInfo(usableTrace, cfMatched));
+    }
+
+    private static boolean isGeoMatchingTarget(GeoInfo geo, String targetIp) {
+        if (geo == null || !geo.hasGeo) return false;
+        if (targetIp == null || targetIp.isEmpty() || geo.queryIp.isEmpty()) return true;
+        return targetIp.equals(geo.queryIp);
+    }
+
+    private static Ipv4TraceResult fetchDirectIpv4WithFallback() {
+        GeoInfo trace = fetchDirectCloudflareTrace("https://1.1.1.1/cdn-cgi/trace");
+        if (isValidIpv4(trace.queryIp)) {
+            return new Ipv4TraceResult(trace.queryIp, trace);
         }
-        return merged;
-    }
 
-    private static GeoInfo queryProxyGeoConsensus(ExecutorService pool, ProxyConfig proxy, String targetIp) {
-        String ipSuffix = (targetIp != null) ? targetIp.trim() : "";
-        Future<GeoInfo> liteFuture = pool.submit(() -> fetchProxyHttpsIpInfoLite(proxy, ipSuffix));
-        Future<GeoInfo> ipInfoFuture = pool.submit(() -> fetchProxyHttpsGeoIpInfo(proxy, ipSuffix));
-        Future<GeoInfo> ipWhoFuture = pool.submit(() -> fetchProxyHttpsGeoIpWhoIs(proxy, ipSuffix));
-
-        GeoInfo lite = safeGeo(liteFuture);
-        GeoInfo primary = safeGeo(ipInfoFuture);
-        GeoInfo secondary = safeGeo(ipWhoFuture);
-
-        return mergeGeoInfo(lite, mergeGeoInfo(primary, secondary));
-    }
-
-    private static String fetchDirectIpv4WithFallback() {
         String ip = fetchDirectIpText("https://api4.ipify.org?format=json");
-        if (isValidIpv4(ip)) return ip;
+        if (isValidIpv4(ip)) return new Ipv4TraceResult(ip, new GeoInfo());
 
         ip = fetchDirectIpText("https://ipv4.icanhazip.com/");
-        if (isValidIpv4(ip)) return ip;
+        if (isValidIpv4(ip)) return new Ipv4TraceResult(ip, new GeoInfo());
 
         ip = fetchDirectIpText("https://checkip.amazonaws.com/");
-        if (isValidIpv4(ip)) return ip;
+        if (isValidIpv4(ip)) return new Ipv4TraceResult(ip, new GeoInfo());
 
-        String token = getIpInfoToken();
-        if (!token.isEmpty()) {
-            ip = fetchDirectIpText("https://api.ipinfo.io/lite/me?token=" + token);
-            if (isValidIpv4(ip)) return ip;
-        }
-
-        return "";
+        return new Ipv4TraceResult("", new GeoInfo());
     }
 
-    private static String fetchProxyIpv4WithFallback(ProxyConfig proxy) {
-        String ip = fetchProxyHttpsIp(proxy, "api4.ipify.org", "/?format=json", IP_ONLY_TIMEOUT_MS);
-        if (isValidIpv4(ip)) return ip;
-
-        ip = fetchProxyHttpsIp(proxy, "ipv4.icanhazip.com", "/", IP_ONLY_TIMEOUT_MS);
-        if (isValidIpv4(ip)) return ip;
-
-        ip = fetchProxyHttpsIp(proxy, "checkip.amazonaws.com", "/", IP_ONLY_TIMEOUT_MS);
-        if (isValidIpv4(ip)) return ip;
-
-        String token = getIpInfoToken();
-        if (!token.isEmpty()) {
-            ip = fetchProxyHttpsIp(proxy, "api.ipinfo.io", "/lite/me?token=" + token, IP_ONLY_TIMEOUT_MS);
-            if (isValidIpv4(ip)) return ip;
+    private static Ipv4TraceResult fetchProxyIpv4WithFallback(ProxyConfig proxy) {
+        GeoInfo trace = fetchProxyCloudflareTrace(proxy, "1.1.1.1");
+        if (isValidIpv4(trace.queryIp)) {
+            return new Ipv4TraceResult(trace.queryIp, trace);
         }
 
-        return "";
+        String ip = fetchProxyHttpsIp(proxy, "api4.ipify.org", "/?format=json", IP_ONLY_TIMEOUT_MS);
+        if (isValidIpv4(ip)) return new Ipv4TraceResult(ip, new GeoInfo());
+
+        ip = fetchProxyHttpsIp(proxy, "ipv4.icanhazip.com", "/", IP_ONLY_TIMEOUT_MS);
+        if (isValidIpv4(ip)) return new Ipv4TraceResult(ip, new GeoInfo());
+
+        ip = fetchProxyHttpsIp(proxy, "checkip.amazonaws.com", "/", IP_ONLY_TIMEOUT_MS);
+        if (isValidIpv4(ip)) return new Ipv4TraceResult(ip, new GeoInfo());
+
+        return new Ipv4TraceResult("", new GeoInfo());
     }
 
     private static String fetchDirectIpText(String endpoint) {
@@ -240,10 +225,28 @@ public final class IpLookupService {
         return "";
     }
 
-    private static GeoInfo fetchDirectIpInfo(String targetIp) {
+    private static GeoInfo fetchDirectCloudflareTrace(String endpoint) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(endpoint).openConnection(Proxy.NO_PROXY);
+            conn.setConnectTimeout(IP_ONLY_TIMEOUT_MS);
+            conn.setReadTimeout(IP_ONLY_TIMEOUT_MS);
+            conn.setRequestProperty("User-Agent", "ProxyFlow/1.1");
+            conn.setRequestProperty("Accept", "text/plain");
+            if (conn.getResponseCode() == 200) {
+                return GeoInfo.fromCloudflareTrace(readStream(conn));
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return new GeoInfo();
+    }
+
+    private static GeoInfo fetchDirectGeoJsCountry(String targetIp) {
         String urlStr = targetIp.isEmpty()
-                ? "https://ipinfo.io/json"
-                : "https://ipinfo.io/" + targetIp + "/json";
+                ? "https://get.geojs.io/v1/ip/country.json"
+                : "https://get.geojs.io/v1/ip/country/" + targetIp + ".json";
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection(Proxy.NO_PROXY);
@@ -253,8 +256,8 @@ public final class IpLookupService {
             conn.setRequestProperty("Accept", "application/json");
             if (conn.getResponseCode() == 200) {
                 JSONObject json = parseFirstJsonObject(readStream(conn));
-                if (json != null && !json.has("error")) {
-                    return GeoInfo.fromIpInfo(json);
+                if (json != null) {
+                    return GeoInfo.fromGeoJsCountry(json);
                 }
             }
         } catch (Exception ignored) {
@@ -264,106 +267,19 @@ public final class IpLookupService {
         return new GeoInfo();
     }
 
-    private static GeoInfo fetchDirectIpWhoIs(String targetIp) {
-        String urlStr = "https://ipwho.is/" + targetIp;
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(urlStr).openConnection(Proxy.NO_PROXY);
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
-            conn.setRequestProperty("User-Agent", "ProxyFlow/1.1");
-            conn.setRequestProperty("Accept", "application/json");
-            if (conn.getResponseCode() == 200) {
-                JSONObject json = parseFirstJsonObject(readStream(conn));
-                if (json != null && json.optBoolean("success", false)) {
-                    return GeoInfo.fromIpWhoIs(json);
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return new GeoInfo();
+    private static GeoInfo fetchProxyCloudflareTrace(ProxyConfig proxy, String host) {
+        String body = executeHttpsGetViaProxy(proxy, host, "/cdn-cgi/trace", IP_ONLY_TIMEOUT_MS);
+        return GeoInfo.fromCloudflareTrace(body);
     }
 
-    private static GeoInfo fetchDirectIpApiCo(String targetIp) {
-        String urlStr = targetIp.isEmpty()
-                ? "https://ipapi.co/json/"
-                : "https://ipapi.co/" + targetIp + "/json/";
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(urlStr).openConnection(Proxy.NO_PROXY);
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
-            conn.setRequestProperty("User-Agent", "ProxyFlow/1.1");
-            conn.setRequestProperty("Accept", "application/json");
-            if (conn.getResponseCode() == 200) {
-                JSONObject json = parseFirstJsonObject(readStream(conn));
-                if (json != null && !json.optBoolean("error", false)) {
-                    return GeoInfo.fromIpApiCo(json);
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return new GeoInfo();
-    }
-
-    private static GeoInfo fetchDirectIpInfoLite(String targetIp) {
-        String token = getIpInfoToken();
-        if (token.isEmpty()) return new GeoInfo();
-        String urlStr = targetIp.isEmpty()
-                ? ("https://api.ipinfo.io/lite/me?token=" + token)
-                : ("https://api.ipinfo.io/lite/" + targetIp + "?token=" + token);
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(urlStr).openConnection(Proxy.NO_PROXY);
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
-            conn.setRequestProperty("User-Agent", "ProxyFlow/1.1");
-            conn.setRequestProperty("Accept", "application/json");
-            if (conn.getResponseCode() == 200) {
-                JSONObject json = parseFirstJsonObject(readStream(conn));
-                if (json != null && !json.has("error")) {
-                    return GeoInfo.fromIpInfoLite(json);
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return new GeoInfo();
-    }
-
-    private static GeoInfo fetchProxyHttpsIpInfoLite(ProxyConfig proxy, String targetIp) {
-        String token = getIpInfoToken();
-        if (token.isEmpty()) return new GeoInfo();
-        String path = (targetIp.isEmpty() ? "/lite/me?token=" : ("/lite/" + targetIp + "?token=")) + token;
-        String body = executeHttpsGetViaProxy(proxy, "api.ipinfo.io", path, TIMEOUT_MS);
+    private static GeoInfo fetchProxyGeoJsCountry(ProxyConfig proxy, String targetIp) {
+        String path = targetIp.isEmpty()
+                ? "/v1/ip/country.json"
+                : ("/v1/ip/country/" + targetIp + ".json");
+        String body = executeHttpsGetViaProxy(proxy, "get.geojs.io", path, TIMEOUT_MS);
         JSONObject json = parseFirstJsonObject(body);
-        if (json != null && !json.has("error")) {
-            return GeoInfo.fromIpInfoLite(json);
-        }
-        return new GeoInfo();
-    }
-
-    private static GeoInfo fetchProxyHttpsGeoIpInfo(ProxyConfig proxy, String targetIp) {
-        String path = targetIp.isEmpty() ? "/json" : ("/" + targetIp + "/json");
-        String body = executeHttpsGetViaProxy(proxy, "ipinfo.io", path, TIMEOUT_MS);
-        JSONObject json = parseFirstJsonObject(body);
-        if (json != null && !json.has("error")) {
-            return GeoInfo.fromIpInfo(json);
-        }
-        return new GeoInfo();
-    }
-
-    private static GeoInfo fetchProxyHttpsGeoIpWhoIs(ProxyConfig proxy, String targetIp) {
-        String path = (targetIp != null && !targetIp.isEmpty()) ? ("/" + targetIp) : "/";
-        String body = executeHttpsGetViaProxy(proxy, "ipwho.is", path, TIMEOUT_MS);
-        JSONObject json = parseFirstJsonObject(body);
-        if (json != null && json.optBoolean("success", false)) {
-            return GeoInfo.fromIpWhoIs(json);
+        if (json != null) {
+            return GeoInfo.fromGeoJsCountry(json);
         }
         return new GeoInfo();
     }
@@ -404,9 +320,8 @@ public final class IpLookupService {
     }
 
     /**
-     * Merges a primary GeoInfo with a secondary provider so missing fields (country name,
-     * region/province, city, ISP, or coordinates) are filled accurately without overwriting
-     * already resolved values.
+     * Merges a primary GeoInfo with a secondary provider so missing fields (country name
+     * or country code) are filled accurately without overwriting already resolved values.
      */
     static GeoInfo mergeGeoInfo(GeoInfo primary, GeoInfo secondary) {
         if (primary == null && secondary == null) return new GeoInfo();
@@ -415,21 +330,12 @@ public final class IpLookupService {
 
         GeoInfo out = new GeoInfo();
         out.queryIp = !primary.queryIp.isEmpty() ? primary.queryIp : secondary.queryIp;
-        out.region = !primary.region.isEmpty() ? primary.region : secondary.region;
-        out.city = !primary.city.isEmpty() ? primary.city : secondary.city;
         out.country = !primary.country.isEmpty() ? primary.country : secondary.country;
         out.countryCode = !primary.countryCode.isEmpty() ? primary.countryCode : secondary.countryCode;
-        out.isp = !primary.isp.isEmpty() ? primary.isp : secondary.isp;
-        if (primary.hasCoords) {
-            out.lat = primary.lat;
-            out.lon = primary.lon;
-            out.hasCoords = true;
-        } else if (secondary.hasCoords) {
-            out.lat = secondary.lat;
-            out.lon = secondary.lon;
-            out.hasCoords = true;
+        if (out.country.isEmpty() && !out.countryCode.isEmpty()) {
+            out.country = resolveCountryNameFromCode(out.countryCode);
         }
-        out.hasGeo = !out.country.isEmpty() || !out.region.isEmpty() || !out.city.isEmpty() || out.hasCoords;
+        out.hasGeo = !out.country.isEmpty() || !out.countryCode.isEmpty();
         return out;
     }
 
@@ -484,28 +390,24 @@ public final class IpLookupService {
         return decoded.toString().trim();
     }
 
-    public static IpDetails parseIpInfoToDetails(JSONObject json, boolean routedViaProxy) {
-        GeoInfo g = GeoInfo.fromIpInfo(json);
-        return new IpDetails(g.queryIp, "", g.region, g.city, g.country, g.countryCode, g.isp,
-                g.lat, g.lon, g.hasCoords, routedViaProxy, "");
+    public static IpDetails parseGeoJsCountryToDetails(JSONObject json, boolean routedViaProxy) {
+        GeoInfo g = GeoInfo.fromGeoJsCountry(json);
+        return buildCountryIpDetails(g.queryIp, "", g, routedViaProxy, "");
     }
 
-    public static IpDetails parseIpWhoIsToDetails(JSONObject json, boolean routedViaProxy) {
-        GeoInfo g = GeoInfo.fromIpWhoIs(json);
-        return new IpDetails(g.queryIp, "", g.region, g.city, g.country, g.countryCode, g.isp,
-                g.lat, g.lon, g.hasCoords, routedViaProxy, "");
+    public static IpDetails parseCloudflareTraceToDetails(String traceText, boolean routedViaProxy) {
+        GeoInfo g = GeoInfo.fromCloudflareTrace(traceText);
+        return buildCountryIpDetails(g.queryIp, "", g, routedViaProxy, "");
     }
 
-    public static IpDetails parseIpApiCoToDetails(JSONObject json, boolean routedViaProxy) {
-        GeoInfo g = GeoInfo.fromIpApiCo(json);
-        return new IpDetails(g.queryIp, "", g.region, g.city, g.country, g.countryCode, g.isp,
-                g.lat, g.lon, g.hasCoords, routedViaProxy, "");
-    }
-
-    public static IpDetails parseIpInfoLiteToDetails(JSONObject json, boolean routedViaProxy) {
-        GeoInfo g = GeoInfo.fromIpInfoLite(json);
-        return new IpDetails(g.queryIp, "", g.region, g.city, g.country, g.countryCode, g.isp,
-                g.lat, g.lon, g.hasCoords, routedViaProxy, "");
+    private static IpDetails buildCountryIpDetails(String ipv4, String ipv6, GeoInfo g,
+                                                   boolean routedViaProxy, String error) {
+        CountryCoordinates.Coordinates coords = CountryCoordinates.findByCode(g.countryCode);
+        double lat = coords != null ? coords.latitude : 0.0;
+        double lon = coords != null ? coords.longitude : 0.0;
+        boolean hasCoords = coords != null;
+        return new IpDetails(ipv4, ipv6, "", "", g.country, g.countryCode, "",
+                lat, lon, hasCoords, routedViaProxy, error);
     }
 
     private static String extractFirstLineIp(String text) {
@@ -560,18 +462,13 @@ public final class IpLookupService {
         return null;
     }
 
-    private static String cleanOrgName(String org) {
-        if (org == null) return "";
-        Matcher m = AS_PREFIX_PATTERN.matcher(org.trim());
-        return m.replaceFirst("").trim();
-    }
-
-    private static String resolveCountryNameFromCode(String code) {
+    static String resolveCountryNameFromCode(String code) {
         if (code == null || code.trim().isEmpty()) return "";
         try {
-            Locale loc = new Locale("", code.trim().toUpperCase(Locale.ROOT));
+            String upper = code.trim().toUpperCase(Locale.ROOT);
+            Locale loc = new Locale("", upper);
             String display = loc.getDisplayCountry(Locale.getDefault());
-            return display != null && !display.isEmpty() ? display : code;
+            return display != null && !display.isEmpty() ? display : upper;
         } catch (Exception e) {
             return code;
         }
@@ -582,6 +479,15 @@ public final class IpLookupService {
             return f.get();
         } catch (Exception e) {
             return fallback;
+        }
+    }
+
+    private static Ipv4TraceResult safeTraceResult(Future<Ipv4TraceResult> f) {
+        try {
+            Ipv4TraceResult r = f.get();
+            return r != null ? r : new Ipv4TraceResult("", new GeoInfo());
+        } catch (Exception e) {
+            return new Ipv4TraceResult("", new GeoInfo());
         }
     }
 
@@ -603,107 +509,64 @@ public final class IpLookupService {
         }
     }
 
+    private static final class Ipv4TraceResult {
+        final String ipv4;
+        final GeoInfo traceGeo;
+
+        Ipv4TraceResult(String ipv4, GeoInfo traceGeo) {
+            this.ipv4 = ipv4 != null ? ipv4 : "";
+            this.traceGeo = traceGeo != null ? traceGeo : new GeoInfo();
+        }
+    }
+
     static class GeoInfo {
         String queryIp = "";
-        String region = "";
-        String city = "";
         String country = "";
         String countryCode = "";
-        String isp = "";
-        double lat = 0.0;
-        double lon = 0.0;
-        boolean hasCoords = false;
         boolean hasGeo = false;
 
-        boolean hasCompleteGeo() {
-            return hasGeo && !region.isEmpty() && !city.isEmpty() && !country.isEmpty() && hasCoords;
-        }
-
-        static GeoInfo fromIpInfo(JSONObject json) {
-            GeoInfo g = new GeoInfo();
-            if (json == null) return g;
-            g.queryIp = json.optString("ip", "").trim();
-            g.region = json.optString("region", "").trim();
-            g.city = json.optString("city", "").trim();
-            g.countryCode = json.optString("country", "").trim();
-            g.country = resolveCountryNameFromCode(g.countryCode);
-            g.isp = cleanOrgName(json.optString("org", ""));
-            String loc = json.optString("loc", "").trim();
-            if (!loc.isEmpty() && loc.contains(",")) {
-                String[] parts = loc.split(",");
-                if (parts.length == 2) {
-                    try {
-                        g.lat = Double.parseDouble(parts[0].trim());
-                        g.lon = Double.parseDouble(parts[1].trim());
-                        g.hasCoords = (g.lat != 0.0 || g.lon != 0.0);
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
-            g.hasGeo = !g.countryCode.isEmpty() || !g.region.isEmpty() || !g.city.isEmpty() || g.hasCoords;
-            return g;
-        }
-
-        static GeoInfo fromIpInfoLite(JSONObject json) {
+        static GeoInfo fromGeoJsCountry(JSONObject json) {
             GeoInfo g = new GeoInfo();
             if (json == null || json.has("error")) return g;
             g.queryIp = json.optString("ip", "").trim();
-            g.countryCode = json.optString("country_code", "").trim();
-            g.country = json.optString("country", "").trim();
-            if (g.country.isEmpty() && !g.countryCode.isEmpty()) {
+            String rawCode = json.optString("country", "").trim();
+            String explicitCode = json.optString("country_code", "").trim();
+            String rawName = json.optString("name", "").trim();
+
+            if (!explicitCode.isEmpty()) {
+                g.countryCode = explicitCode.toUpperCase(Locale.ROOT);
+            } else if (rawCode.length() == 2) {
+                g.countryCode = rawCode.toUpperCase(Locale.ROOT);
+            }
+
+            if (!rawName.isEmpty()) {
+                g.country = rawName;
+            } else if (rawCode.length() > 2) {
+                g.country = rawCode;
+            } else if (!g.countryCode.isEmpty()) {
                 g.country = resolveCountryNameFromCode(g.countryCode);
             }
-            String asName = json.optString("as_name", "").trim();
-            String asn = json.optString("asn", "").trim();
-            g.isp = !asName.isEmpty() ? asName : asn;
             g.hasGeo = !g.country.isEmpty() || !g.countryCode.isEmpty();
             return g;
         }
 
-        static GeoInfo fromIpApiCo(JSONObject json) {
+        static GeoInfo fromCloudflareTrace(String traceText) {
             GeoInfo g = new GeoInfo();
-            if (json == null || json.optBoolean("error", false)) return g;
-            g.queryIp = json.optString("ip", "").trim();
-            g.region = json.optString("region", "").trim();
-            g.city = json.optString("city", "").trim();
-            g.countryCode = json.optString("country_code", json.optString("country", "")).trim();
-            g.country = json.optString("country_name", "").trim();
-            if (g.country.isEmpty() && !g.countryCode.isEmpty()) {
-                g.country = resolveCountryNameFromCode(g.countryCode);
-            }
-            g.isp = cleanOrgName(json.optString("org", ""));
-            if (json.has("latitude") && json.has("longitude")) {
-                double lat = json.optDouble("latitude", Double.NaN);
-                double lon = json.optDouble("longitude", Double.NaN);
-                if (!Double.isNaN(lat) && !Double.isNaN(lon) && (lat != 0.0 || lon != 0.0)) {
-                    g.lat = lat;
-                    g.lon = lon;
-                    g.hasCoords = true;
+            if (traceText == null || traceText.isEmpty()) return g;
+            String[] lines = traceText.split("\\r?\\n");
+            for (String line : lines) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String key = line.substring(0, eq).trim();
+                String val = line.substring(eq + 1).trim();
+                if ("ip".equals(key)) {
+                    g.queryIp = val;
+                } else if ("loc".equals(key) && !"XX".equalsIgnoreCase(val) && !"T1".equalsIgnoreCase(val)) {
+                    g.countryCode = val.toUpperCase(Locale.ROOT);
+                    g.country = resolveCountryNameFromCode(g.countryCode);
                 }
             }
-            g.hasGeo = !g.country.isEmpty() || !g.countryCode.isEmpty() || !g.region.isEmpty()
-                    || !g.city.isEmpty() || g.hasCoords;
-            return g;
-        }
-
-        static GeoInfo fromIpWhoIs(JSONObject json) {
-            GeoInfo g = new GeoInfo();
-            if (json == null) return g;
-            g.queryIp = json.optString("ip", "").trim();
-            g.region = json.optString("region", "").trim();
-            g.city = json.optString("city", "").trim();
-            g.country = json.optString("country", "").trim();
-            g.countryCode = json.optString("country_code", "").trim();
-            JSONObject conn = json.optJSONObject("connection");
-            if (conn != null) {
-                g.isp = conn.optString("isp", conn.optString("org", "")).trim();
-            }
-            if (json.has("latitude") && json.has("longitude")) {
-                g.lat = json.optDouble("latitude", 0.0);
-                g.lon = json.optDouble("longitude", 0.0);
-                g.hasCoords = (g.lat != 0.0 || g.lon != 0.0);
-            }
-            g.hasGeo = !g.country.isEmpty() || !g.region.isEmpty() || !g.city.isEmpty() || g.hasCoords;
+            g.hasGeo = !g.country.isEmpty() || !g.countryCode.isEmpty();
             return g;
         }
     }

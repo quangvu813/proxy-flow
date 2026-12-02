@@ -68,6 +68,7 @@ public class NetworkSpeedActivity extends AppCompatActivity {
     private TextView tvProxyServer;
     private TextView tvIpv4;
     private TextView tvIpv6;
+    private View rowSpeedIsp;
     private TextView tvIsp;
     private TextView tvRegion;
     private TextView tvCity;
@@ -114,6 +115,7 @@ public class NetworkSpeedActivity extends AppCompatActivity {
         tvProxyServer = findViewById(R.id.tv_speed_proxy_server);
         tvIpv4 = findViewById(R.id.tv_speed_ipv4);
         tvIpv6 = findViewById(R.id.tv_speed_ipv6);
+        rowSpeedIsp = findViewById(R.id.row_speed_isp);
         tvIsp = findViewById(R.id.tv_speed_isp);
         tvRegion = findViewById(R.id.tv_speed_region);
         tvCity = findViewById(R.id.tv_speed_city);
@@ -214,8 +216,13 @@ public class NetworkSpeedActivity extends AppCompatActivity {
         tvIpv4.setText(nonEmptyOrFallback(ip.getIpv4(), getString(R.string.ip_not_available)));
         tvIpv6.setText(nonEmptyOrFallback(ip.getIpv6(), getString(R.string.ip_not_available)));
         tvIsp.setText(nonEmptyOrFallback(ip.getIsp(), "—"));
+        if (rowSpeedIsp != null) {
+            rowSpeedIsp.setVisibility(ip.getIsp().isEmpty() ? View.GONE : View.VISIBLE);
+        }
         tvRegion.setText(nonEmptyOrFallback(ip.getRegion(), "—"));
+        ((View) tvRegion.getParent()).setVisibility(ip.getRegion().isEmpty() ? View.GONE : View.VISIBLE);
         tvCity.setText(nonEmptyOrFallback(ip.getCity(), "—"));
+        ((View) tvCity.getParent()).setVisibility(ip.getCity().isEmpty() ? View.GONE : View.VISIBLE);
         tvCountry.setText(formatCountry(ip));
     }
 

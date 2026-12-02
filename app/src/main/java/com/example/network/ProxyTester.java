@@ -258,18 +258,15 @@ public final class ProxyTester {
             return testSocks5Proxy(proxy, timeoutMs);
         }
 
-        String token = IpLookupService.getIpInfoToken();
-        String targetHost = !token.isEmpty() ? "api.ipinfo.io" : "ipinfo.io";
-        String targetPath = !token.isEmpty() ? ("/lite/me?token=" + token) : "/json";
         long startNs = System.nanoTime();
 
-        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, targetHost, 443, timeoutMs)) {
+        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, "1.1.1.1", 443, timeoutMs)) {
             tunnel.setSoTimeout(timeoutMs);
-            TestResult httpsResult = executeHttpsExitProbe(tunnel, proxy, targetHost, targetPath, timeoutMs, startNs);
+            TestResult httpsResult = executeHttpsExitProbe(tunnel, proxy, "1.1.1.1", "/cdn-cgi/trace", timeoutMs, startNs);
             if (httpsResult != null) {
                 return httpsResult;
             }
-            // Fallback to plain CONNECT check to 1.1.1.1:443 if api.ipinfo.io TLS probe did not return JSON
+            // Fallback to plain CONNECT check to 1.1.1.1:443 if HTTPS trace probe did not return exit IP
             return testConnectTunnel(proxy, timeoutMs);
         } catch (UpstreamProxyConnector.ProxyAuthException authErr) {
             return classifyExceptionFailure(authErr, proxy);
@@ -291,14 +288,11 @@ public final class ProxyTester {
     }
 
     private static TestResult testSocks5Proxy(ProxyConfig proxy, int timeoutMs) {
-        String token = IpLookupService.getIpInfoToken();
-        String targetHost = !token.isEmpty() ? "api.ipinfo.io" : "ipinfo.io";
-        String targetPath = !token.isEmpty() ? ("/lite/me?token=" + token) : "/json";
         long startNs = System.nanoTime();
 
-        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, targetHost, 443, timeoutMs)) {
+        try (Socket tunnel = UpstreamProxyConnector.openTunnel(proxy, "1.1.1.1", 443, timeoutMs)) {
             tunnel.setSoTimeout(timeoutMs);
-            TestResult httpsResult = executeHttpsExitProbe(tunnel, proxy, targetHost, targetPath, timeoutMs, startNs);
+            TestResult httpsResult = executeHttpsExitProbe(tunnel, proxy, "1.1.1.1", "/cdn-cgi/trace", timeoutMs, startNs);
             if (httpsResult != null) {
                 return httpsResult;
             }
@@ -316,7 +310,7 @@ public final class ProxyTester {
                     || r == FailureReason.TLS_FAILED) {
                 return initialClassified;
             }
-            // Fallback CONNECT check to 1.1.1.1:443 in case api.ipinfo.io is unreachable
+            // Fallback CONNECT check to 1.1.1.1:443 in case HTTPS trace probe failed
             long fallbackStart = System.nanoTime();
             try (Socket ignored = UpstreamProxyConnector.openTunnel(proxy, "1.1.1.1", 443, timeoutMs)) {
                 long elapsedMs = Math.max(1L, (System.nanoTime() - fallbackStart) / 1_000_000L);
@@ -341,7 +335,7 @@ public final class ProxyTester {
                 String req = "GET " + path + " HTTP/1.1\r\n"
                         + "Host: " + targetHost + "\r\n"
                         + "User-Agent: ProxyFlow/1.1\r\n"
-                        + "Accept: application/json\r\n"
+                        + "Accept: application/json, text/plain\r\n"
                         + "Accept-Encoding: identity\r\n"
                         + "Connection: close\r\n\r\n";
                 OutputStream sslOut = sslSocket.getOutputStream();
@@ -543,30 +537,60 @@ public final class ProxyTester {
         }
     }
 
-    public static String[] extractProbeFields(String jsonText) {
-        if (jsonText == null || jsonText.isEmpty()) {
+    public static String[] extractProbeFields(String responseBody) {
+        if (responseBody == null || responseBody.isEmpty()) {
             return new String[]{"", ""};
         }
+        String trimmed = responseBody.trim();
+        if (!trimmed.startsWith("{")) {
+            // Support Cloudflare /cdn-cgi/trace plain-text key=value format (ip=... & loc=...)
+            String traceIp = "";
+            String traceLoc = "";
+            String[] lines = trimmed.split("\\r?\\n");
+            for (String line : lines) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String k = line.substring(0, eq).trim();
+                String v = line.substring(eq + 1).trim();
+                if ("ip".equals(k)) {
+                    traceIp = v;
+                } else if ("loc".equals(k) && !"XX".equalsIgnoreCase(v) && !"T1".equalsIgnoreCase(v)) {
+                    traceLoc = v;
+                }
+            }
+            if (!traceIp.isEmpty()) {
+                return new String[]{traceIp, resolveDisplayCountry("", traceLoc)};
+            }
+        }
+
         try {
-            JSONObject json = new JSONObject(jsonText);
+            JSONObject json = new JSONObject(trimmed);
             String ip = json.optString("ip", "").trim();
             if (ip.isEmpty()) {
                 ip = json.optString("query", "").trim();
             }
+            String name = json.optString("name", "").trim();
+            if (name.isEmpty()) {
+                name = json.optString("country_name", "").trim();
+            }
             String country = json.optString("country", "").trim();
             String countryCode = json.optString("country_code", "").trim();
-            country = resolveDisplayCountry(country, countryCode);
-            return new String[]{ip, country};
+            String displayCountry = !name.isEmpty() ? name : resolveDisplayCountry(country, countryCode);
+            return new String[]{ip, displayCountry};
         } catch (Throwable ignored) {
             // Pure-JVM fallback when org.json.JSONObject is the un-instrumented Android stub
-            String ip = extractJsonStringField(jsonText, "ip");
+            String ip = extractJsonStringField(trimmed, "ip");
             if (ip.isEmpty()) {
-                ip = extractJsonStringField(jsonText, "query");
+                ip = extractJsonStringField(trimmed, "query");
             }
-            String country = extractJsonStringField(jsonText, "country");
-            String countryCode = extractJsonStringField(jsonText, "country_code");
-            country = resolveDisplayCountry(country, countryCode);
-            return new String[]{ip, country};
+            String name = extractJsonStringField(trimmed, "name");
+            if (name.isEmpty()) {
+                name = extractJsonStringField(trimmed, "country_name");
+            }
+            String country = extractJsonStringField(trimmed, "country");
+            String countryCode = extractJsonStringField(trimmed, "country_code");
+            String displayCountry = !name.isEmpty() ? name : resolveDisplayCountry(country, countryCode);
+            return new String[]{ip, displayCountry};
         }
     }
 

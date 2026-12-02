@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.example.R;
 import com.example.model.IpDetails;
+import com.example.network.CountryCoordinates;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -82,6 +83,7 @@ public class IpCheckFragment extends Fragment {
     private TextView tvOriginCity;
     private TextView tvOriginCountry;
     private TextView tvOriginIsp;
+    private View rowOriginIsp;
     private ImageButton btnCopyOriginIpv4;
     private ImageButton btnCopyOriginIpv6;
 
@@ -129,6 +131,7 @@ public class IpCheckFragment extends Fragment {
         tvOriginCity = view.findViewById(R.id.tv_origin_city);
         tvOriginCountry = view.findViewById(R.id.tv_origin_country);
         tvOriginIsp = view.findViewById(R.id.tv_origin_isp);
+        rowOriginIsp = view.findViewById(R.id.row_origin_isp);
         btnCopyOriginIpv4 = view.findViewById(R.id.btn_copy_origin_ipv4);
         btnCopyOriginIpv6 = view.findViewById(R.id.btn_copy_origin_ipv6);
 
@@ -221,23 +224,35 @@ public class IpCheckFragment extends Fragment {
         tvCurrentIpv4.setText(nonEmptyOrFallback(current.getIpv4(), getString(R.string.ip_not_available)));
         tvCurrentIpv6.setText(nonEmptyOrFallback(current.getIpv6(), getString(R.string.ip_not_available)));
         tvCurrentRegion.setText(nonEmptyOrFallback(current.getRegion(), "—"));
+        ((View) tvCurrentRegion.getParent()).setVisibility(current.getRegion().isEmpty() ? View.GONE : View.VISIBLE);
         tvCurrentCity.setText(nonEmptyOrFallback(current.getCity(), "—"));
+        ((View) tvCurrentCity.getParent()).setVisibility(current.getCity().isEmpty() ? View.GONE : View.VISIBLE);
         tvCurrentCountry.setText(formatCountry(current));
         tvCurrentIsp.setText(nonEmptyOrFallback(current.getIsp(), "—"));
-        tvCurrentCoords.setText(current.hasCoordinates()
-                ? String.format(Locale.US, "%.4f, %.4f", current.getLatitude(), current.getLongitude())
-                : "—");
+        ((View) tvCurrentIsp.getParent()).setVisibility(current.getIsp().isEmpty() ? View.GONE : View.VISIBLE);
+        tvCurrentCoords.setText("—");
+        ((View) tvCurrentCoords.getParent()).setVisibility(View.GONE);
+        ((View) tvCurrentIsp.getParent().getParent()).setVisibility(
+                current.getIsp().isEmpty() ? View.GONE : View.VISIBLE);
 
         tvOriginIpv4.setText(nonEmptyOrFallback(origin.getIpv4(), getString(R.string.ip_not_available)));
         tvOriginIpv6.setText(nonEmptyOrFallback(origin.getIpv6(), getString(R.string.ip_not_available)));
         tvOriginRegion.setText(nonEmptyOrFallback(origin.getRegion(), "—"));
+        ((View) tvOriginRegion.getParent()).setVisibility(origin.getRegion().isEmpty() ? View.GONE : View.VISIBLE);
         tvOriginCity.setText(nonEmptyOrFallback(origin.getCity(), "—"));
+        ((View) tvOriginCity.getParent()).setVisibility(origin.getCity().isEmpty() ? View.GONE : View.VISIBLE);
         tvOriginCountry.setText(formatCountry(origin));
         tvOriginIsp.setText(nonEmptyOrFallback(origin.getIsp(), "—"));
+        if (rowOriginIsp != null) {
+            rowOriginIsp.setVisibility(origin.getIsp().isEmpty() ? View.GONE : View.VISIBLE);
+        }
 
-        tvMapOverlayLocation.setText(current.hasCoordinates()
+        String overlayLocation = !current.getLocationSummary().isEmpty()
                 ? current.getLocationSummary()
-                : origin.getLocationSummary());
+                : origin.getLocationSummary();
+        tvMapOverlayLocation.setText(overlayLocation.isEmpty()
+                ? getString(R.string.label_ip_map_title)
+                : overlayLocation);
 
         renderMapMarkers(current, origin);
     }
@@ -263,7 +278,7 @@ public class IpCheckFragment extends Fragment {
             MapHelper.addPrecisionHalo(
                     mapView,
                     originPoint,
-                    600.0,
+                    180_000.0,
                     Color.argb(38, 26, 115, 232),
                     Color.argb(150, 26, 115, 232)
             );
@@ -280,7 +295,7 @@ public class IpCheckFragment extends Fragment {
             MapHelper.addPrecisionHalo(
                     mapView,
                     currentPoint,
-                    600.0,
+                    180_000.0,
                     Color.argb(40, 234, 67, 53),
                     Color.argb(165, 234, 67, 53)
             );
@@ -311,26 +326,42 @@ public class IpCheckFragment extends Fragment {
                 : null;
 
         if (focusMode == 1 && originPoint != null) {
-            MapHelper.focusOnPoint(mapView, originPoint, MapHelper.IP_LOCATION_FOCUS_ZOOM);
+            double zoom = CountryCoordinates.getRecommendedZoom(
+                    origin.getCountryCode(), MapHelper.DEFAULT_OVERVIEW_ZOOM);
+            MapHelper.focusOnPoint(mapView, originPoint, zoom);
             tvMapOverlayLocation.setText(getString(R.string.label_focus_origin_ip) + ": " + origin.getLocationSummary());
         } else if (focusMode == 2 && currentPoint != null && originPoint != null) {
-            double north = Math.max(currentPoint.getLatitude(), originPoint.getLatitude()) + 2.0;
-            double south = Math.min(currentPoint.getLatitude(), originPoint.getLatitude()) - 2.0;
-            double east = Math.max(currentPoint.getLongitude(), originPoint.getLongitude()) + 2.0;
-            double west = Math.min(currentPoint.getLongitude(), originPoint.getLongitude()) - 2.0;
-            BoundingBox box = new BoundingBox(
-                    Math.min(85.0, north),
-                    Math.min(180.0, east),
-                    Math.max(-85.0, south),
-                    Math.max(-180.0, west)
-            );
-            MapHelper.focusOnBounds(mapView, box, 64);
+            double latSpan = Math.abs(currentPoint.getLatitude() - originPoint.getLatitude());
+            double lonSpan = Math.abs(currentPoint.getLongitude() - originPoint.getLongitude());
+            if (latSpan < 0.05 && lonSpan < 0.05) {
+                double zoom = CountryCoordinates.getRecommendedZoom(
+                        current.getCountryCode(), MapHelper.DEFAULT_OVERVIEW_ZOOM);
+                MapHelper.focusOnPoint(mapView, currentPoint, zoom);
+            } else {
+                double padLat = Math.max(4.0, latSpan * 0.25);
+                double padLon = Math.max(4.0, lonSpan * 0.25);
+                double north = Math.max(currentPoint.getLatitude(), originPoint.getLatitude()) + padLat;
+                double south = Math.min(currentPoint.getLatitude(), originPoint.getLatitude()) - padLat;
+                double east = Math.max(currentPoint.getLongitude(), originPoint.getLongitude()) + padLon;
+                double west = Math.min(currentPoint.getLongitude(), originPoint.getLongitude()) - padLon;
+                BoundingBox box = new BoundingBox(
+                        Math.min(80.0, north),
+                        Math.min(179.9, east),
+                        Math.max(-80.0, south),
+                        Math.max(-179.9, west)
+                );
+                MapHelper.focusOnBounds(mapView, box, 64);
+            }
             tvMapOverlayLocation.setText(origin.getCountry() + " → " + current.getCountry());
         } else if (currentPoint != null) {
-            MapHelper.focusOnPoint(mapView, currentPoint, MapHelper.IP_LOCATION_FOCUS_ZOOM);
+            double zoom = CountryCoordinates.getRecommendedZoom(
+                    current.getCountryCode(), MapHelper.DEFAULT_OVERVIEW_ZOOM);
+            MapHelper.focusOnPoint(mapView, currentPoint, zoom);
             tvMapOverlayLocation.setText(current.getLocationSummary());
         } else if (originPoint != null) {
-            MapHelper.focusOnPoint(mapView, originPoint, MapHelper.IP_LOCATION_FOCUS_ZOOM);
+            double zoom = CountryCoordinates.getRecommendedZoom(
+                    origin.getCountryCode(), MapHelper.DEFAULT_OVERVIEW_ZOOM);
+            MapHelper.focusOnPoint(mapView, originPoint, zoom);
             tvMapOverlayLocation.setText(origin.getLocationSummary());
         }
     }

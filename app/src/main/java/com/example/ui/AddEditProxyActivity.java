@@ -31,6 +31,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.example.R;
+import com.example.ads.ConnectInterstitialAdManager;
 import com.example.data.ProxyRepository;
 import com.example.model.ConnectionStatus;
 import com.example.model.ProxyConfig;
@@ -164,6 +165,7 @@ public class AddEditProxyActivity extends AppCompatActivity {
         setContentView(R.layout.activity_add_edit_proxy);
 
         repository = ProxyRepository.getInstance(this);
+        ConnectInterstitialAdManager.getInstance(this).loadAdIfNeeded();
 
         toolbar = findViewById(R.id.add_edit_proxy_toolbar);
         toolbar.setNavigationOnClickListener(v -> finish());
@@ -902,19 +904,24 @@ public class AddEditProxyActivity extends AppCompatActivity {
     }
 
     private void connectSavedProxyImmediately(long proxyId) {
-        ConnectionStatus currentStatus = ProxyRuntimeManager.getInstance().getCurrentStatus();
-        if (currentStatus.isRunning()) {
-            ProxyVpnService.switchToProxy(this, proxyId);
-            setResult(RESULT_OK);
-            finish();
-        } else {
-            ProxyRuntimeManager.getInstance().postStatus(new ConnectionStatus(
-                    ConnectionStatus.State.CONNECTING,
-                    pendingConnectProxy,
-                    0, 0L, 0L, 0, "", 0L
-            ));
-            startVpnWithPermissions(proxyId);
-        }
+        ConnectInterstitialAdManager.getInstance(this).maybeShowAdBeforeConnect(this, () -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            ConnectionStatus currentStatus = ProxyRuntimeManager.getInstance().getCurrentStatus();
+            if (currentStatus.isRunning()) {
+                ProxyVpnService.switchToProxy(this, proxyId);
+                setResult(RESULT_OK);
+                finish();
+            } else {
+                ProxyRuntimeManager.getInstance().postStatus(new ConnectionStatus(
+                        ConnectionStatus.State.CONNECTING,
+                        pendingConnectProxy,
+                        0, 0L, 0L, 0, "", 0L
+                ));
+                startVpnWithPermissions(proxyId);
+            }
+        });
     }
 
     private void startVpnWithPermissions(long proxyId) {
